@@ -40,6 +40,7 @@ export const KNOWN_SERVICES: KnownService[] = [
   { key: "boomplay", name: "Boomplay", domain: "boomplay.com", color: "#2BB5F5", category: "Music", aliases: ["boomplay"], senders: ["boomplay.com"] },
 ];
 
+// Subject words for the Gmail search: billing emails, and order receipts for purchases.
 export const SUBSCRIPTION_KEYWORDS = [
   "receipt",
   "invoice",
@@ -52,6 +53,8 @@ export const SUBSCRIPTION_KEYWORDS = [
   "\"your plan\"",
   "membership",
   "billing",
+  // One-off purchases: order confirmations and receipts ("Your order #123").
+  "order",
 ];
 
 function slug(s: string) {
