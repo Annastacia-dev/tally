@@ -7,7 +7,7 @@ import { gmailQuery } from "./services";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-async function accessToken(userId: string): Promise<string> {
+export async function accessToken(userId: string): Promise<string> {
   const account = await prisma.account.findFirst({ where: { userId, provider: "google" } });
   if (!account?.access_token) throw new Error("No Google account linked. Sign in with Google first.");
 

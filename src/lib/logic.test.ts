@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addCycle, cycleFromGap, inferSubscription } from "./cycles";
 import { extractWithRules } from "./extract";
@@ -5,7 +6,9 @@ import { cleanPayee, findBankRecurring, readBankWithRules } from "./bank";
 import { counterpartyOf, findRecurring, parseStatementText, pdfToText } from "./mpesa";
 import { sampleBankRows, sampleBankStatementPdf } from "@/fixtures/bank-statement";
 import { parseSender } from "./reminders";
-import { cleanServiceName, serviceKey } from "./services";
+import { cleanServiceName, purchaseCategory, serviceKey } from "./services";
+import { ratesFromFeed } from "./money";
+import { scanToken, validScanToken } from "./scan";
 import { fixtureEmails } from "@/fixtures/emails";
 
 const NOW = new Date("2026-11-27T09:00:00Z");
@@ -214,5 +217,51 @@ describe("one-off purchases", () => {
     expect(extractWithRules(email("Your Netflix receipt", "Your subscription renewed. Amount: KES 1,100 monthly")).is_one_off_purchase).toBe(false);
     expect(extractWithRules(email("Your order has shipped", "Order (KES 2,450) has shipped")).is_one_off_purchase).toBe(false);
     expect(extractWithRules(email("50% off rides", "Sale ends Sunday, rides up to KES 300")).is_one_off_purchase).toBe(false);
+  });
+});
+
+describe("locked statements", () => {
+  const locked = () => new Uint8Array(readFileSync("fixtures/sample-mpesa-statement-locked.pdf"));
+
+  it("asks for the password when none is given", async () => {
+    await expect(pdfToText(locked())).rejects.toMatchObject({ reason: "missing" });
+  });
+
+  it("says when the password is wrong", async () => {
+    await expect(pdfToText(locked(), "00000000")).rejects.toMatchObject({ reason: "wrong" });
+  });
+
+  it("opens with the right password", async () => {
+    const text = await pdfToText(locked(), "12345678");
+    expect(parseStatementText(text).length).toBeGreaterThan(5);
+  });
+});
+
+describe("purchase categories", () => {
+  it("guesses from the merchant and item", () => {
+    expect(purchaseCategory("Uber")).toBe("Transport");
+    expect(purchaseCategory("Glovo", "Chicken tikka wrap")).toBe("Food & drink");
+    expect(purchaseCategory("Jumia", "Wireless earbuds")).toBe("Shopping");
+    expect(purchaseCategory("KPLC Prepaid")).toBe("Bills");
+    expect(purchaseCategory("Mama Mboga")).toBe("Other");
+  });
+});
+
+describe("exchange rates", () => {
+  it("turns a per-KES feed into KES per unit", () => {
+    const r = ratesFromFeed({ KES: 1, USD: 0.0077, EUR: 0 });
+    expect(r.USD).toBeCloseTo(129.87, 1);
+    expect(r.KES).toBe(1);
+    expect(r.EUR).toBeUndefined();
+  });
+});
+
+describe("background scan token", () => {
+  it("accepts its own signature and nothing else", () => {
+    process.env.AUTH_SECRET ||= "test-secret";
+    const t = scanToken("scan_1");
+    expect(validScanToken("scan_1", t)).toBe(true);
+    expect(validScanToken("scan_2", t)).toBe(false);
+    expect(validScanToken("scan_1", "nope")).toBe(false);
   });
 });

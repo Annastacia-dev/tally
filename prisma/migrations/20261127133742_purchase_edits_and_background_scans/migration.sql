@@ -1,0 +1,11 @@
+-- AlterTable
+ALTER TABLE "Purchase" ADD COLUMN     "category" TEXT,
+ADD COLUMN     "edited" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "hidden" BOOLEAN NOT NULL DEFAULT false;
+
+-- AlterTable
+ALTER TABLE "Scan" ADD COLUMN     "lockedUntil" TIMESTAMP(3),
+ADD COLUMN     "newCharges" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "pending" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN     "purchases" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "skipped" INTEGER NOT NULL DEFAULT 0;

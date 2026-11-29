@@ -6,6 +6,7 @@ import { fmtDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { costUsd, EMAIL_MODEL, hasClaude, MODEL } from "@/lib/extract";
 import { pushPublicKey } from "@/lib/push";
+import { resumeStalledScans } from "@/lib/scan";
 import { resetData } from "../../actions";
 
 export const maxDuration = 300;
@@ -18,6 +19,13 @@ export default async function Sources() {
     prisma.account.findFirst({ where: { userId: user.id, provider: "google" } }),
   ]);
   const lastEmail = scans.find((s) => s.kind === "gmail" || s.kind === "fixtures");
+  const running = lastEmail?.status === "running" ? lastEmail : null;
+  // If the request reading this scan died, start it again.
+  if (running) await resumeStalledScans(user.id);
+  const lastFinds =
+    lastEmail?.status === "done" && lastEmail.newCharges + lastEmail.purchases > 0
+      ? ` · found ${lastEmail.newCharges} new charge${lastEmail.newCharges === 1 ? "" : "s"}${lastEmail.purchases ? ` and ${lastEmail.purchases} purchase${lastEmail.purchases === 1 ? "" : "s"}` : ""}`
+      : "";
   const lastTokens = lastEmail ? lastEmail.inputTokens + lastEmail.outputTokens : 0;
   const lastCost = lastEmail ? costUsd(lastEmail, lastEmail.model ?? MODEL) : null;
   const lastScanCost = lastTokens
@@ -46,13 +54,17 @@ export default async function Sources() {
             <p className="mt-1 text-xs text-ink-2">
               Extraction: {hasClaude() ? `Claude (${EMAIL_MODEL})` : "built-in rules (set ANTHROPIC_API_KEY to use Claude)"}
               {lastEmail && ` · last scan ${fmtDate(lastEmail.startedAt, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, ${lastEmail.status}`}
+              {lastFinds}
               {lastScanCost}
             </p>
             {lastEmail?.status === "failed" && lastEmail.error && (
               <p className="mt-1 text-xs font-semibold text-warn">{lastEmail.error.slice(0, 200)}</p>
             )}
             <div className="mt-4">
-              <ScanButton label={lastEmail ? "Scan again" : user.isDemo ? "Scan sample inbox" : "Scan my inbox"} />
+              <ScanButton
+                label={lastEmail ? "Scan again" : user.isDemo ? "Scan sample inbox" : "Scan my inbox"}
+                running={running && { processed: running.processed, found: running.found }}
+              />
             </div>
           </div>
         </div>
@@ -66,7 +78,7 @@ export default async function Sources() {
             <p className="text-sm text-ink-2">
               Many subscriptions are paid by paybill or till and have no email receipt. Open the M-PESA app, go to{" "}
               <b>Statements</b> and request a full statement, then upload the PDF. We look for payments you make on a regular
-              schedule. Remove the PDF password first.
+              schedule. M-Pesa locks the PDF with a password, usually your ID number: enter it with the file.
             </p>
             <p className="mt-1 text-xs text-ink-2">Read on our server. Nothing is sent to Claude.</p>
             <div className="mt-4">
@@ -83,7 +95,7 @@ export default async function Sources() {
             <h2 className="font-display text-lg font-bold">Bank or card statement</h2>
             <p className="text-sm text-ink-2">
               Catches subscriptions paid by card or debit order. Download a statement covering at least three months from your
-              bank&apos;s app or website and upload the PDF. Remove any PDF password first.
+              bank&apos;s app or website and upload the PDF, with its password if it has one.
             </p>
             <p className="mt-1 text-xs text-ink-2">
               {hasClaude()
@@ -115,9 +127,7 @@ export default async function Sources() {
       </section>
 
       <section className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-ink-2">
-        <span>
-          Coming later: a forwarding address, so you can forward receipts without connecting Gmail.
-        </span>
+        <span>Coming later: a forwarding address, so you can forward receipts without connecting Gmail.</span>
         <form action={resetData}>
           <button className="font-semibold text-warn hover:underline">Clear my data</button>
         </form>

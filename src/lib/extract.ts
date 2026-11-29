@@ -63,7 +63,7 @@ export function anthropic() {
 }
 
 export function hasClaude() {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 }
 
 export type Usage = { inputTokens: number; outputTokens: number };

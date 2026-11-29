@@ -1,8 +1,10 @@
 // Currency helpers. Totals are shown in the user's home currency (KES by default).
-// Rates are static for the prototype and can be overridden with FX_RATES_JSON,
-// e.g. FX_RATES_JSON='{"USD":129.5,"EUR":140}' (value = KES per 1 unit).
+// Rates live in the ExchangeRate table and are loaded by lib/rates.ts before a
+// page converts anything; this file only holds them, so client code can still
+// use formatMoney without pulling in the database.
 
-const DEFAULT_RATES_TO_KES: Record<string, number> = {
+// Used until the table has been read (and if it cannot be).
+const FALLBACK_RATES_TO_KES: Record<string, number> = {
   KES: 1,
   USD: 129,
   EUR: 140,
@@ -12,21 +14,23 @@ const DEFAULT_RATES_TO_KES: Record<string, number> = {
   TZS: 0.05,
 };
 
-function rates(): Record<string, number> {
-  try {
-    if (process.env.FX_RATES_JSON) {
-      return { ...DEFAULT_RATES_TO_KES, ...JSON.parse(process.env.FX_RATES_JSON) };
-    }
-  } catch {
-    // fall through to defaults
-  }
-  return DEFAULT_RATES_TO_KES;
+let current: Record<string, number> = FALLBACK_RATES_TO_KES;
+
+/** Replace the rates in use (KES per unit). Called by lib/rates.ts. */
+export function setRates(rates: Record<string, number>) {
+  current = { ...FALLBACK_RATES_TO_KES, ...rates, KES: 1 };
+}
+
+/** Live rates as KES per unit, from a feed that gives units per KES. */
+export function ratesFromFeed(perKes: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { KES: 1 };
+  for (const [code, n] of Object.entries(perKes)) if (n > 0) out[code.toUpperCase()] = 1 / n;
+  return out;
 }
 
 export function convert(amount: number, from: string, to = "KES"): number {
-  const r = rates();
-  const fromRate = r[from.toUpperCase()] ?? 1;
-  const toRate = r[to.toUpperCase()] ?? 1;
+  const fromRate = current[from.toUpperCase()] ?? 1;
+  const toRate = current[to.toUpperCase()] ?? 1;
   return (amount * fromRate) / toRate;
 }
 

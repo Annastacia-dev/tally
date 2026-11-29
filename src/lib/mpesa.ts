@@ -83,16 +83,34 @@ export function findRecurring(txns: MpesaTxn[]): RecurringPayment[] {
   });
 }
 
-/** Text of a statement PDF. Throws a readable error for locked or scanned files. */
-export async function pdfToText(data: Uint8Array): Promise<string> {
+/** Thrown when a statement PDF is locked and the password is missing or wrong. */
+export class PdfPasswordError extends Error {
+  constructor(readonly reason: "missing" | "wrong") {
+    super(
+      reason === "missing"
+        ? "This PDF is locked with a password. Enter the password and upload again. M-Pesa statements usually use your ID number."
+        : "That password did not open the PDF. Check it and try again.",
+    );
+  }
+}
+
+/**
+ * Text of a statement PDF. The password, if any, is only used to open the
+ * file here and is never stored. Throws a readable error for locked or
+ * scanned files.
+ */
+export async function pdfToText(data: Uint8Array, password?: string): Promise<string> {
   const { extractText, getDocumentProxy } = await import("unpdf");
   let text: string;
   try {
-    const pdf = await getDocumentProxy(data);
+    // pdf.js takes over the buffer it is given, so pass a copy and leave the caller's intact.
+    const pdf = await getDocumentProxy(data.slice(), password ? { password } : {});
     ({ text } = await extractText(pdf, { mergePages: true }));
   } catch (err) {
     if (err instanceof Error && /password/i.test(`${err.name} ${err.message}`)) {
-      throw new Error("This PDF is password protected. Open it, print it to a new PDF without the password, then upload that.");
+      // pdf.js: code 1 means a password is needed, 2 means the one given is wrong.
+      const code = (err as { code?: number }).code;
+      throw new PdfPasswordError(password && code !== 1 ? "wrong" : "missing");
     }
     throw new Error("Could not read this file. Is it a PDF statement?");
   }

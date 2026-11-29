@@ -3,18 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser, signIn, signOut } from "@/auth";
-import { fixtureEmails } from "@/fixtures/emails";
 import { addCycle, type Cycle } from "@/lib/cycles";
 import { withBase } from "@/lib/base-path";
 import { prisma } from "@/lib/db";
-import { costUsd, EMAIL_MODEL } from "@/lib/extract";
-import { fetchEmail, listBillingMessageIds } from "@/lib/gmail";
-import { alreadyRead, ingestEmails, ingestStatement } from "@/lib/pipeline";
+import { PdfPasswordError } from "@/lib/mpesa";
+import { ingestStatement } from "@/lib/pipeline";
+import { startScan } from "@/lib/scan";
 import { isDeviceInput, pushToUser, removeDevice, saveDevice } from "@/lib/push";
 import { runReminders, sendTestEmail } from "@/lib/reminders";
-import { displayName, serviceKey, serviceMeta } from "@/lib/services";
+import { displayName, PURCHASE_CATEGORIES, serviceKey, serviceMeta } from "@/lib/services";
 
-export type ActionResult = { ok: boolean; message: string };
+export type ActionResult = { ok: boolean; message: string; needsPassword?: boolean };
 
 async function me() {
   const user = await requireUser();
@@ -42,29 +41,15 @@ export async function signOutAction() {
 
 export async function scanInbox(): Promise<ActionResult> {
   const user = await me();
-  const useFixtures = user.isDemo;
-  const scan = await prisma.scan.create({ data: { userId: user.id, kind: useFixtures ? "fixtures" : "gmail", model: EMAIL_MODEL } });
+  // Emails are read in the background; the Sources page shows progress.
   try {
-    let res;
-    if (useFixtures) {
-      const emails = new Map(fixtureEmails().map((e) => [e.id, e]));
-      res = await ingestEmails(user.id, scan.id, [...emails.keys()], async (id) => emails.get(id)!);
-    } else {
-      const months = Number(process.env.SCAN_MONTHS || 18);
-      const max = Number(process.env.SCAN_MAX_EMAILS || 1000);
-      const { token, ids } = await listBillingMessageIds(user.id, months, max, await alreadyRead(user.id));
-      res = await ingestEmails(user.id, scan.id, ids, (id) => fetchEmail(token, id));
-    }
+    const scan = await startScan(user);
     refresh();
-    const tokens = res.inputTokens + res.outputTokens;
-    const cost = costUsd(res, EMAIL_MODEL);
-    const spent = tokens ? ` Claude used ${tokens.toLocaleString()} tokens${cost !== null ? ` (about US$${cost.toFixed(2)})` : ""}.` : "";
-    return { ok: true, message: `Read ${res.emails} emails and found ${res.newCharges} new charges.${res.purchases ? ` Also ${res.purchases} one-off purchases.` : ""}${res.skipped ? ` Skipped ${res.skipped} with no amount in them.` : ""}${spent}` };
+    return scan.found
+      ? { ok: true, message: `Reading ${scan.found} emails in the background. You can leave this page; Tally keeps going.` }
+      : { ok: true, message: "No new billing emails since your last scan." };
   } catch (err) {
-    refresh();
-    const message = err instanceof Error ? err.message : String(err);
-    await prisma.scan.update({ where: { id: scan.id }, data: { status: "failed", error: message, finishedAt: new Date() } });
-    return { ok: false, message };
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -85,7 +70,8 @@ export async function uploadStatement(_: ActionResult | null, form: FormData): P
       if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a PDF first." };
       bytes = new Uint8Array(await file.arrayBuffer());
     }
-    const res = await ingestStatement(user.id, bytes, kind);
+    const password = String(form.get("password") ?? "").trim() || undefined;
+    const res = await ingestStatement(user.id, bytes, kind, password);
     await prisma.scan.create({ data: { userId: user.id, kind: res.kind, status: "done", finishedAt: new Date() } });
     refresh();
     const what = res.kind === "mpesa" ? "M-Pesa statement" : "bank statement";
@@ -94,6 +80,7 @@ export async function uploadStatement(_: ActionResult | null, form: FormData): P
       message: `Read your ${what}: ${res.transactions} payments out, ${res.recurring} recurring, ${res.purchases} new one-off purchases.`,
     };
   } catch (err) {
+    if (err instanceof PdfPasswordError) return { ok: false, message: err.message, needsPassword: true };
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 }
@@ -158,6 +145,43 @@ export async function addManual(_: ActionResult | null, form: FormData): Promise
   });
   refresh();
   return { ok: true, message: `Added ${displayName(v.name)}` };
+}
+
+export async function updatePurchase(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await me();
+  const id = String(form.get("id"));
+  const merchant = String(form.get("merchant") ?? "").trim();
+  const amount = Number(form.get("amount"));
+  const currency = String(form.get("currency") ?? "KES").toUpperCase();
+  const category = String(form.get("category") ?? "");
+  const day = String(form.get("at") ?? "");
+  const item = String(form.get("item") ?? "").trim();
+  if (!merchant || !(amount > 0)) return { ok: false, message: "A merchant and a positive amount are required." };
+  if (!(PURCHASE_CATEGORIES as readonly string[]).includes(category)) return { ok: false, message: "Pick a category." };
+  const at = day ? new Date(`${day}T12:00:00+03:00`) : null;
+  if (at && isNaN(at.getTime())) return { ok: false, message: "That date looks wrong." };
+  await prisma.purchase.updateMany({
+    where: { id, userId: user.id },
+    data: {
+      merchant: displayName(merchant),
+      merchantKey: serviceKey(merchant),
+      item: item || null,
+      amount,
+      currency,
+      category,
+      ...(at && { at }),
+      edited: true,
+    },
+  });
+  refresh();
+  return { ok: true, message: "Saved" };
+}
+
+/** Removing a purchase only hides it, so a later scan does not bring it back. */
+export async function setPurchaseHidden(id: string, hidden: boolean) {
+  const user = await me();
+  await prisma.purchase.updateMany({ where: { id, userId: user.id }, data: { hidden } });
+  refresh();
 }
 
 export async function updateSettings(form: FormData) {

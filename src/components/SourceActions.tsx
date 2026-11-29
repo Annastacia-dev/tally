@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
 import { scanInbox, uploadStatement, type ActionResult } from "@/app/actions";
 
 function Result({ r }: { r: ActionResult | null }) {
@@ -8,9 +9,12 @@ function Result({ r }: { r: ActionResult | null }) {
   return <p className={`mt-3 rounded-2xl px-3 py-2 text-sm ${r.ok ? "bg-mint/15" : "bg-warn/15"}`}>{r.ok ? "🎉 " : "⚠️ "}{r.message}</p>;
 }
 
-export function ScanButton({ label }: { label: string }) {
+type Running = { processed: number; found: number } | null;
+
+export function ScanButton({ label, running }: { label: string; running: Running }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
+  if (running) return <ScanProgress running={running} />;
   return (
     <div>
       <button className="btn btn-primary" disabled={pending} onClick={() => start(async () => setResult(await scanInbox()))}>
@@ -28,19 +32,70 @@ export function ScanButton({ label }: { label: string }) {
   );
 }
 
+/** A background scan in progress. Refreshes the page every few seconds until it is done. */
+function ScanProgress({ running }: { running: NonNullable<Running> }) {
+  const router = useRouter();
+  useEffect(() => {
+    const t = setInterval(() => router.refresh(), 3000);
+    return () => clearInterval(t);
+  }, [router]);
+  const pct = running.found ? Math.min(100, Math.round((running.processed / running.found) * 100)) : 0;
+  return (
+    <div className="max-w-md" role="status" aria-live="polite">
+      <div className="flex items-baseline justify-between text-sm font-semibold">
+        <span className="flex items-center gap-2">
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+          Reading your receipts
+        </span>
+        <span className="tabular-nums text-ink-2">
+          {running.processed.toLocaleString()} of {running.found.toLocaleString()}
+        </span>
+      </div>
+      <div className="mt-2 h-3 overflow-hidden rounded-full border-2 border-edge bg-surface-2">
+        <div className="h-full bg-accent transition-all duration-700" style={{ width: `${Math.max(3, pct)}%` }} />
+      </div>
+      <p className="mt-2 text-xs text-ink-2">This runs in the background. You can leave the page; new finds show up as they are read.</p>
+    </div>
+  );
+}
+
 export function StatementUpload({ demo, kind }: { demo: boolean; kind: "mpesa" | "bank" }) {
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(uploadStatement, null);
   return (
     <div>
-      <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <form
+        action={action}
+        className="space-y-3"
+        onSubmit={(e) => {
+          // Once the page is ready, submit by hand so a failed upload (say, a
+          // missing password) keeps the chosen file. Before that, the action
+          // above still posts the form, so the password never goes in a URL.
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          startTransition(() => action(form));
+        }}
+      >
         <input type="hidden" name="kind" value={kind} />
-        <label className="flex flex-1 cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-line px-4 py-3 text-sm text-ink-2 hover:border-accent">
-          <span className="text-xl" aria-hidden>📄</span>
-          <input type="file" name="statement" accept="application/pdf" className="w-full text-sm file:hidden" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label className="flex flex-1 cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-line px-4 py-3 text-sm text-ink-2 hover:border-accent">
+            <span className="text-xl" aria-hidden>📄</span>
+            <input type="file" name="statement" accept="application/pdf" className="w-full text-sm file:hidden" />
+          </label>
+          <button className="btn btn-primary" disabled={pending}>
+            {pending ? "Reading..." : kind === "mpesa" ? "Upload M-Pesa statement" : "Upload bank statement"}
+          </button>
+        </div>
+        <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className={`font-semibold ${state?.needsPassword ? "text-warn" : "text-ink-2"}`}>PDF password</span>
+          <input
+            type="password"
+            name="password"
+            autoComplete="off"
+            className={`input max-w-56 py-1.5 ${state?.needsPassword ? "border-warn" : ""}`}
+            placeholder={kind === "mpesa" ? "Usually your ID number" : "If the PDF has one"}
+          />
+          <span className="text-xs text-ink-2">Only used to open the file. Never saved.</span>
         </label>
-        <button className="btn btn-primary" disabled={pending}>
-          {pending ? "Reading..." : kind === "mpesa" ? "Upload M-Pesa statement" : "Upload bank statement"}
-        </button>
       </form>
       {demo && (
         <form action={action} className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">

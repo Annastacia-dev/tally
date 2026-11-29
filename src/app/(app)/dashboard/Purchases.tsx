@@ -4,7 +4,9 @@ import { SpendChart } from "@/components/SpendChart";
 import { fmtDate, TZ } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { convert, formatMoney } from "@/lib/money";
-import { brandColor, serviceMeta } from "@/lib/services";
+import { loadRates } from "@/lib/rates";
+import { brandColor, purchaseCategory, serviceMeta } from "@/lib/services";
+import { PurchaseRow, RestorePurchase } from "./PurchaseRow";
 
 const SOURCE_LABEL: Record<string, string> = { email: "Email", mpesa: "M-Pesa", bank: "Bank" };
 
@@ -14,14 +16,19 @@ function monthKey(d: Date) {
 
 /** Home, Purchases tab: one-off payments found in emails and statements. */
 export async function PurchasesView({ userId, home, now }: { userId: string; home: string; now: Date }) {
+  await loadRates();
   const since = new Date(now);
   since.setMonth(since.getMonth() - 11, 1);
-  const purchases = await prisma.purchase.findMany({
+  const all = await prisma.purchase.findMany({
     where: { userId, at: { gte: since } },
     orderBy: { at: "desc" },
   });
+  const purchases = all
+    .filter((p) => !p.hidden)
+    .map((p) => ({ ...p, category: p.category ?? purchaseCategory(p.merchant, p.item) }));
+  const removed = all.filter((p) => p.hidden);
 
-  if (purchases.length === 0) {
+  if (purchases.length === 0 && removed.length === 0) {
     return (
       <div className="card mx-auto mt-6 max-w-lg p-8 text-center">
         <div className="text-5xl" aria-hidden>🧾</div>
@@ -62,6 +69,11 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
     byMerchant.set(p.merchantKey, m);
   }
   const top = [...byMerchant.values()].sort((a, b) => b.total - a.total).slice(0, 5);
+
+  const byCategory = new Map<string, number>();
+  for (const p of purchases) byCategory.set(p.category, (byCategory.get(p.category) ?? 0) + inHome(p));
+  const categories = [...byCategory.entries()].sort((a, b) => b[1] - a[1]);
+  const CATEGORY_COLOR = ["bg-accent", "bg-mint", "bg-pink", "bg-sun", "bg-lime", "bg-ink-2", "bg-line"];
 
   // The list: most recent first, grouped by month, capped so the page stays light.
   const recent = purchases.slice(0, 60);
@@ -108,6 +120,24 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
         </div>
         <div className="card p-5 lg:col-span-2">
           <h2 className="mb-3 font-display text-lg font-bold">Where it goes</h2>
+          {yearTotal > 0 && (
+            <div className="mb-5">
+              <div className="flex h-3 overflow-hidden rounded-full border-2 border-edge" aria-hidden>
+                {categories.map(([c, total], i) => (
+                  <div key={c} className={CATEGORY_COLOR[i % CATEGORY_COLOR.length]} style={{ width: `${(total / yearTotal) * 100}%` }} />
+                ))}
+              </div>
+              <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {categories.map(([c, total], i) => (
+                  <li key={c} className="flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full ${CATEGORY_COLOR[i % CATEGORY_COLOR.length]}`} aria-hidden />
+                    <span className="font-semibold">{c}</span>
+                    <span className="tabular-nums text-ink-2">{Math.round((total / yearTotal) * 100)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <ul className="space-y-3">
             {top.map((m) => (
               <li key={m.key} className="flex items-center gap-3">
@@ -137,17 +167,22 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
             </div>
             <ul>
               {g.items.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
-                  <ServiceLogo name={p.merchant} color={brandColor(p.merchantKey)} domain={serviceMeta(p.merchantKey).domain} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{p.merchant}</p>
-                    <p className="truncate text-xs text-ink-2">
-                      {fmtDate(p.at, { day: "numeric", month: "short" })}
-                      {p.item && ` · ${p.item}`} · {SOURCE_LABEL[p.source] ?? p.source}
-                    </p>
-                  </div>
-                  <p className="shrink-0 font-display font-bold tabular-nums">{formatMoney(p.amount, p.currency)}</p>
-                </li>
+                <PurchaseRow
+                  key={p.id}
+                  logo={<ServiceLogo name={p.merchant} color={brandColor(p.merchantKey)} domain={serviceMeta(p.merchantKey).domain} size={36} />}
+                  p={{
+                    id: p.id,
+                    merchant: p.merchant,
+                    item: p.item,
+                    amount: p.amount,
+                    currency: p.currency,
+                    category: p.category,
+                    day: p.at.toLocaleDateString("en-CA", { timeZone: TZ }),
+                    dayLabel: fmtDate(p.at, { day: "numeric", month: "short" }),
+                    amountLabel: formatMoney(p.amount, p.currency),
+                    sourceLabel: SOURCE_LABEL[p.source] ?? p.source,
+                  }}
+                />
               ))}
             </ul>
           </div>
@@ -157,7 +192,28 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
             Showing the latest {recent.length} of {purchases.length} purchases from the past year.
           </p>
         )}
+        {groups.length === 0 && <p className="px-5 py-6 text-center text-sm text-ink-2">Every purchase here has been removed.</p>}
       </section>
+
+      {removed.length > 0 && (
+        <details className="card group">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3 text-sm font-semibold">
+            <span>Removed ({removed.length})</span>
+            <span className="text-ink-2 transition group-open:rotate-180" aria-hidden>▾</span>
+          </summary>
+          <ul className="border-t-2 border-line">
+            {removed.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-5 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-semibold">{p.merchant}</span>
+                  <span className="text-ink-2"> · {fmtDate(p.at, { day: "numeric", month: "short" })} · {formatMoney(p.amount, p.currency)}</span>
+                </span>
+                <RestorePurchase id={p.id} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
