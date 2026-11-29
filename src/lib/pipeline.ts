@@ -4,7 +4,7 @@ import { extract, hasClaude, type EmailInput } from "./extract";
 import { findBankRecurring, readBankStatement } from "./bank";
 import { counterpartyOf, findRecurring, parseStatementText, pdfToText } from "./mpesa";
 import { mentionsMoney } from "./prefilter";
-import { cleanServiceName, displayName, serviceKey, serviceMeta } from "./services";
+import { cleanServiceName, displayName, purchaseCategory, serviceKey, serviceMeta } from "./services";
 
 // Glue between sources (email, M-Pesa, bank) and the Subscription table.
 
@@ -38,16 +38,22 @@ export async function alreadyRead(userId: string) {
   return new Set([...charges.map((c) => c.sourceRef), ...read.map((r) => r.messageId)]);
 }
 
+export type ReadResult = { newCharges: number; purchases: number; skipped: number; inputTokens: number; outputTokens: number };
+
 /**
- * Load each email, run extraction and store the subscription charges we find.
- * Emails are loaded and extracted a few at a time, so a scan that stops part
+ * Load each email, run extraction and store the charges and purchases we find.
+ * Emails are loaded and extracted a few at a time, so a batch that stops part
  * way (for example on a Gmail rate limit) keeps what it already found.
  */
-export async function ingestEmails(userId: string, scanId: string, ids: string[], load: (id: string) => Promise<EmailInput>) {
+export async function readEmails(
+  userId: string,
+  ids: string[],
+  load: (id: string) => Promise<EmailInput>,
+  onProgress?: (processed: number, tokens: { inputTokens: number; outputTokens: number }) => Promise<unknown>,
+): Promise<ReadResult> {
   // Skip emails read in earlier scans, before spending quota on them.
   const seen = await alreadyRead(userId);
   const todo = ids.filter((id) => !seen.has(id));
-  await prisma.scan.update({ where: { id: scanId }, data: { found: ids.length } });
 
   let processed = ids.length - todo.length;
   let stored = 0;
@@ -73,7 +79,7 @@ export async function ingestEmails(userId: string, scanId: string, ids: string[]
         await prisma.readEmail.createMany({ data: [{ userId, messageId: id }], skipDuplicates: true });
       }
     processed++;
-    if (processed % 5 === 0) await prisma.scan.update({ where: { id: scanId }, data: { processed, ...tokens } });
+    if (processed % 5 === 0) await onProgress?.(processed, tokens);
     if (!x || !x.service_name || x.amount <= 0 || x.confidence < MIN_CONFIDENCE) return;
     const chargedAt = new Date(x.charge_date);
     if (!x.is_subscription_charge) {
@@ -88,6 +94,7 @@ export async function ingestEmails(userId: string, scanId: string, ids: string[]
             merchant,
             merchantKey: serviceKey(merchant),
             item: x.plan || null,
+            category: purchaseCategory(merchant, x.plan),
             amount: x.amount,
             currency: x.currency.toUpperCase(),
             at: isNaN(chargedAt.getTime()) ? new Date(email.date) : chargedAt,
@@ -119,14 +126,11 @@ export async function ingestEmails(userId: string, scanId: string, ids: string[]
     stored++;
     });
   } finally {
-    // Keep whatever was found, even if the scan stopped part way.
-    await prisma.scan.update({ where: { id: scanId }, data: { processed, ...tokens } });
+    // Keep whatever was found, even if the batch stopped part way.
+    await onProgress?.(processed, tokens);
     if (stored > 0) await rebuildSubscriptions(userId);
   }
-
-  await prisma.scan.update({ where: { id: scanId }, data: { status: "done", finishedAt: new Date() } });
-  if (stored === 0) await rebuildSubscriptions(userId);
-  return { emails: ids.length, newCharges: stored, purchases, skipped, ...tokens };
+  return { newCharges: stored, purchases, skipped, ...tokens };
 }
 
 export type StatementResult = {
@@ -155,6 +159,7 @@ async function storePurchases(userId: string, source: "mpesa" | "bank", rows: St
         sourceRef: r.ref,
         merchant,
         merchantKey: serviceKey(merchant),
+        category: purchaseCategory(merchant),
         amount: r.amount,
         currency: r.currency,
         at: r.at,
@@ -179,8 +184,13 @@ type StatementCharge = {
 };
 
 /** Read an M-Pesa or bank statement PDF and store charges for recurring payments. */
-export async function ingestStatement(userId: string, pdf: Uint8Array, kind: "mpesa" | "bank"): Promise<StatementResult> {
-  const text = await pdfToText(pdf);
+export async function ingestStatement(
+  userId: string,
+  pdf: Uint8Array,
+  kind: "mpesa" | "bank",
+  password?: string,
+): Promise<StatementResult> {
+  const text = await pdfToText(pdf, password);
 
   // M-Pesa statements have a fixed layout we can parse exactly.
   const mpesa = parseStatementText(text);

@@ -98,8 +98,9 @@ When you sign in, Google warns that the app is unverified. Click **Continue**: t
 | `CRON_SECRET` | yes in production | Protects `/api/cron/reminders`. Vercel Cron sends it as a bearer token when it is set in the project. |
 | `APP_URL` | no | Link used in reminder emails. Defaults to `AUTH_URL`. |
 | `SCAN_MONTHS` | no | How far back to scan Gmail. Default 18. |
-| `SCAN_MAX_EMAILS` | no | Most new emails one scan reads. Default 1000. Emails already read are skipped, so the next scan continues further back. |
-| `FX_RATES_JSON` | no | KES per unit of other currencies, e.g. `{"USD":129.5}`. Totals are shown in KES. |
+| `SCAN_MAX_EMAILS` | no | Most new emails one scan reads. Default 2000. Emails already read are skipped, so the next scan continues further back. |
+| `SCAN_BATCH`, `SCAN_BUDGET_SECONDS` | no | Background scan tuning: emails per batch (default 40) and reading time per request before handing over to the next one (default 210). |
+| `FX_LIVE` | no | Set to `off` to stop refreshing exchange rates from the live feed and keep the rates stored in the `ExchangeRate` table. |
 | `APP_TIMEZONE` | no | Time zone for dates. Default `Africa/Nairobi`. |
 | `NEXT_PUBLIC_LOGOS` | no | `off` shows initials instead of loading logos from Google's favicon service. |
 
@@ -127,9 +128,10 @@ Leave `NEXT_PUBLIC_BASE_PATH` empty to run at the root of a domain, as in local 
 
 ## Notes and limits of this first version
 
-- A Gmail scan runs inside one request, capped at 400 emails and processed four at a time. That is fine for one person; a background queue would be the next step.
-- Exchange rates are static. Totals convert everything to KES.
-- M-Pesa statements are often password protected. Remove the password before uploading (open it and "print to PDF"), or add password support later.
+- Inbox scans run in the background. Starting one saves the matching email ids on the scan; each request reads them 40 at a time for about three and a half minutes, then hands the rest to a fresh request (`/api/scan/continue`, signed with `AUTH_SECRET`). A scan whose request dies is picked up again when Sources is opened, or by the daily cron. A notification is sent when a long scan finishes.
+- Exchange rates live in the `ExchangeRate` table (KES per unit of each currency). The free [ExchangeRate-API](https://www.exchangerate-api.com) feed (open.er-api.com) refreshes it every 12 hours. To pin a rate, set it on its row and mark the row `manual`; the feed leaves manual rows alone. Totals convert everything to KES.
+- Locked statement PDFs (M-Pesa uses your ID number) open with the password typed next to the file. The password is only used to read the file and is never stored.
+- One-off purchases can be edited, recategorised or removed from Home. Removed ones stay hidden, so a rescan does not add them back.
 - Logos come from Google's favicon service when the domain is known, with a coloured initial as fallback.
 
 ## Later

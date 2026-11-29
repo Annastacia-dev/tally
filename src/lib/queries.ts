@@ -1,7 +1,9 @@
 import { prisma } from "./db";
 import { CYCLE_PER_YEAR, convert } from "./money";
+import { loadRates } from "./rates";
 
 export async function dashboardData(userId: string, home = "KES", now = new Date()) {
+  await loadRates();
   const subs = await prisma.subscription.findMany({
     where: { userId, status: { not: "dismissed" } },
     orderBy: [{ nextRenewalAt: "asc" }],

@@ -6,6 +6,7 @@ import { SpendChart } from "@/components/SpendChart";
 import { daysBetween } from "@/lib/cycles";
 import { fmtDate, TZ } from "@/lib/dates";
 import { convert, formatMoney } from "@/lib/money";
+import { ratesInfo } from "@/lib/rates";
 import { dashboardData } from "@/lib/queries";
 import { brandColor } from "@/lib/services";
 import { PurchasesView } from "./Purchases";
@@ -40,6 +41,27 @@ const CYCLE_LABEL: Record<string, string> = {
 
 const SOURCE_LABEL: Record<string, string> = { email: "📧 Email", mpesa: "📱 M-Pesa", bank: "🏦 Bank", manual: "✍️ Manual" };
 
+/** Which exchange rates the totals use. The feed asks for this credit. */
+function RatesNote({ home }: { home: string }) {
+  const { live, updatedAt } = ratesInfo();
+  return (
+    <p className="px-1 text-xs text-ink-2">
+      Totals are in {home}.{" "}
+      {live && updatedAt ? (
+        <>
+          Exchange rates from{" "}
+          <a href="https://www.exchangerate-api.com" className="underline underline-offset-2" target="_blank" rel="noreferrer">
+            ExchangeRate-API
+          </a>
+          , updated {fmtDate(updatedAt, { day: "numeric", month: "short" })}.
+        </>
+      ) : (
+        "Live exchange rates are unavailable right now, so fixed rates are used."
+      )}
+    </p>
+  );
+}
+
 function relDays(d: Date, now: Date) {
   const n = daysBetween(now, d);
   if (n <= 0) return "today";
@@ -59,6 +81,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
       <div className="space-y-5">
         <Tabs tab={tab} />
         <PurchasesView userId={user.id} home={home} now={now} />
+        <RatesNote home={home} />
       </div>
     );
   }
@@ -235,6 +258,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
           </ul>
         </section>
       )}
+
+      <RatesNote home={home} />
     </div>
   );
 }

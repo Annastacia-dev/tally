@@ -132,3 +132,23 @@ export function gmailQuery(months: number): string {
   const subjects = SUBSCRIPTION_KEYWORDS.map((k) => `subject:${k}`);
   return `newer_than:${months}m -in:chats (${[...subjects, ...senders].join(" OR ")})`;
 }
+
+// Categories for one-off purchases. The first rule that matches the merchant
+// (or the item bought) wins; the user can change it afterwards.
+export const PURCHASE_CATEGORIES = ["Shopping", "Food & drink", "Transport", "Bills", "Health", "Fun", "Other"] as const;
+export type PurchaseCategory = (typeof PURCHASE_CATEGORIES)[number];
+
+const CATEGORY_RULES: [PurchaseCategory, RegExp][] = [
+  ["Transport", /\b(uber|bolt|little ?cab|faras|taxi|ride|trip|fuel|petrol|shell|total ?energies|rubis|ola energy|parking|matatu|sgr|kenya airways|airline|flight)\b/i],
+  ["Food & drink", /\b(glovo|uber ?eats|jumia ?food|java|kfc|pizza|chicken|burger|cafe|coffee|artcaffe|restaurant|bar|grill|kitchen|bakery|eatery|dominos|subway)\b/i],
+  ["Shopping", /\b(jumia|kilimall|amazon|aliexpress|shein|temu|naivas|carrefour|quickmart|chandarana|cleanshelf|supermarket|mall|store|shop|order|boutique|hardware)\b/i],
+  ["Bills", /\b(kplc|kenya power|token|water|nairobi water|airtime|bundles?|data|safaricom|airtel|telkom|rent|insurance|school|fees)\b/i],
+  ["Health", /\b(pharmacy|chemist|hospital|clinic|medical|dental|lab|goodlife|haltons)\b/i],
+  ["Fun", /\b(cinema|imax|movie|ticket|event|concert|game|steam|playstation|xbox|club|gym)\b/i],
+];
+
+/** A best guess at what kind of purchase this is, from the merchant and item. */
+export function purchaseCategory(merchant: string, item?: string | null): PurchaseCategory {
+  const text = `${merchant} ${item ?? ""}`;
+  return CATEGORY_RULES.find(([, re]) => re.test(text))?.[0] ?? "Other";
+}
