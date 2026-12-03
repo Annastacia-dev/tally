@@ -1,17 +1,30 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/auth";
+import { AccessCard } from "@/components/AccessCard";
 import { RemindersCard } from "@/components/RemindersCard";
 import { StatementUpload, ScanButton } from "@/components/SourceActions";
 import { fmtDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { costUsd, EMAIL_MODEL, hasClaude, MODEL } from "@/lib/extract";
+import { claudeFor, TOP_UP_KES } from "@/lib/access";
+import { hasPaystack } from "@/lib/paystack";
 import { pushPublicKey } from "@/lib/push";
 import { resumeStalledScans } from "@/lib/scan";
 import { resetData } from "../../actions";
 
 export const maxDuration = 300;
 
-export default async function Sources() {
+/** Credits are small amounts, so always show the cents. */
+const kes = (n: number) => `KES ${n.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const PAYMENT_NOTE: Record<string, { ok: boolean; text: string }> = {
+  success: { ok: true, text: "Payment received. Your credits have been added." },
+  pending: { ok: true, text: "Payment is still processing. Your credits will appear as soon as Paystack confirms it." },
+  failed: { ok: false, text: "The payment did not go through, so no credits were added." },
+  unknown: { ok: false, text: "We could not find that payment. If you were charged, contact us with the Paystack receipt." },
+};
+
+export default async function Sources({ searchParams }: PageProps<"/sources">) {
   const user = await requireUser();
   if (!user) redirect("/");
   // Google Drive picker for statements: needs the OAuth client id and a browser API key.
@@ -19,6 +32,9 @@ export default async function Sources() {
     process.env.AUTH_GOOGLE_ID && process.env.GOOGLE_PICKER_API_KEY
       ? { clientId: process.env.AUTH_GOOGLE_ID, apiKey: process.env.GOOGLE_PICKER_API_KEY }
       : null;
+  const paymentParam = (await searchParams).payment;
+  const paymentNote = typeof paymentParam === "string" ? PAYMENT_NOTE[paymentParam] : undefined;
+  const access = await claudeFor(user);
   const [scans, google] = await Promise.all([
     prisma.scan.findMany({ where: { userId: user.id }, orderBy: { startedAt: "desc" }, take: 5 }),
     prisma.account.findFirst({ where: { userId: user.id, provider: "google" } }),
@@ -43,6 +59,32 @@ export default async function Sources() {
         <h1 className="page-title">Sources</h1>
         <p className="text-ink-2">Where Tally looks for your subscriptions.</p>
       </div>
+
+      {paymentNote && (
+        <p className={`rounded-2xl border-2 border-edge px-4 py-3 text-sm font-semibold ${paymentNote.ok ? "bg-mint/20" : "bg-warn/15"}`} role="status">
+          {paymentNote.text}
+        </p>
+      )}
+
+      {hasClaude() || user.anthropicKeyEnc ? (
+        <section className="card p-5 sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-lime/40 text-2xl" aria-hidden>✨</span>
+            <div className="flex-1">
+              <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink-2">Reading with Claude</h2>
+              <AccessCard
+                payer={access.payer}
+                keyHint={user.anthropicKeyHint}
+                creditLabel={kes(Math.max(0, user.creditKes))}
+                topUpLabel={`Top up KES ${TOP_UP_KES}`}
+                lastScanCost={lastEmail && lastEmail.costKes > 0 ? kes(lastEmail.costKes) : null}
+                canPay={hasPaystack()}
+                demo={user.isDemo}
+              />
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="card p-5 sm:p-6">
         <div className="flex items-start gap-4">

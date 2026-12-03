@@ -21,6 +21,11 @@ model User {
   homeCurrency     String         @default("KES")
   remindDaysBefore Int            @default(3)
   remindersOn      Boolean        @default(true)
+  // The user's own Anthropic API key, encrypted (see lib/secret-box.ts), and its last characters to show.
+  anthropicKeyEnc  String?
+  anthropicKeyHint String?
+  // Prepaid balance in KES for reading with Tally's key. Each Claude read takes its cost off.
+  creditKes        Float          @default(0)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   accounts         Account[]
@@ -31,6 +36,7 @@ model User {
   readEmails       ReadEmail[]
   pushDevices      PushDevice[]
   purchases        Purchase[]
+  payments         Payment[]
 }
 
 model Account {
@@ -138,6 +144,8 @@ model Scan {
   purchases   Int       @default(0)
   skipped     Int       @default(0)
   lockedUntil DateTime? // a batch is running until then
+  payer       String? // whose Claude key paid: "own" | "credits" | "free"
+  costKes     Float     @default(0) // credits taken off for this scan
   error      String?
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
@@ -200,4 +208,18 @@ model ExchangeRate {
   kesPerUnit Float
   manual     Boolean  @default(false)
   updatedAt  DateTime @updatedAt
+}
+
+// A Paystack top-up. Credits are added once, when the payment is verified.
+model Payment {
+  id        String    @id @default(cuid())
+  userId    String
+  reference String    @unique // Paystack transaction reference
+  amountKes Float
+  status    String    @default("pending") // pending | success | failed
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

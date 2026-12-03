@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addCycle, cycleFromGap, inferSubscription } from "./cycles";
@@ -9,6 +10,9 @@ import { parseSender } from "./reminders";
 import { cleanServiceName, purchaseCategory, serviceKey } from "./services";
 import { ratesFromFeed } from "./money";
 import { scanToken, validScanToken } from "./scan";
+import { claudeFor } from "./access";
+import { validWebhook } from "./paystack";
+import { open, seal } from "./secret-box";
 import { fixtureEmails } from "@/fixtures/emails";
 
 const NOW = new Date("2026-11-27T09:00:00Z");
@@ -279,5 +283,61 @@ describe("background scan token", () => {
     expect(validScanToken("scan_1", t)).toBe(true);
     expect(validScanToken("scan_2", t)).toBe(false);
     expect(validScanToken("scan_1", "nope")).toBe(false);
+  });
+});
+
+describe("stored API keys", () => {
+  it("round-trips and refuses tampered or foreign values", () => {
+    process.env.AUTH_SECRET ||= "test-secret";
+    const sealed = seal("sk-ant-test-1234567890abcdefghij");
+    expect(sealed).not.toContain("sk-ant");
+    expect(open(sealed)).toBe("sk-ant-test-1234567890abcdefghij");
+    const parts = sealed.split(".");
+    parts[3] = Buffer.from("tampered").toString("base64url");
+    expect(open(parts.join("."))).toBeNull();
+    expect(open("not-a-sealed-value")).toBeNull();
+  });
+});
+
+describe("paystack webhooks", () => {
+  const body = Buffer.from(JSON.stringify({ event: "charge.success", data: { reference: "tally_x" } }));
+
+  it("checks the older x-paystack-signature with the secret key", () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test_example";
+    delete process.env.PAYSTACK_WEBHOOK_SECRET;
+    const good = createHmac("sha512", "sk_test_example").update(body).digest("hex");
+    expect(validWebhook(body, new Headers({ "x-paystack-signature": good }))).toBe(true);
+    expect(validWebhook(body, new Headers({ "x-paystack-signature": good.replace(/.$/, "0") }))).toBe(false);
+    expect(validWebhook(Buffer.from("{}"), new Headers({ "x-paystack-signature": good }))).toBe(false);
+  });
+
+  it("checks Paystack-Signature with the signing secret and rejects old events", () => {
+    process.env.PAYSTACK_WEBHOOK_SECRET = "whsec_example";
+    const t = 1_800_000_000;
+    const sig = createHmac("sha512", "whsec_example").update(`${t}.`).update(body).digest("hex");
+    const header = (time: number, s = sig) => new Headers({ "paystack-signature": `t=${time},v1=whk_old:${"0".repeat(128)},v1=whk_new:${s}` });
+    expect(validWebhook(body, header(t), t + 10)).toBe(true);
+    expect(validWebhook(body, header(t), t + 301)).toBe(false);
+    expect(validWebhook(body, header(t, "f".repeat(128)), t)).toBe(false);
+    delete process.env.PAYSTACK_WEBHOOK_SECRET;
+  });
+});
+
+describe("who pays for Claude", () => {
+  const base = { id: "u1", email: "someone@example.com", isDemo: false, anthropicKeyEnc: null as string | null, creditKes: 0 };
+
+  it("prefers the user's own key, then free accounts, then credits", async () => {
+    process.env.ANTHROPIC_API_KEY = "sk-ant-app-key-for-tests";
+    process.env.FREE_EMAILS = "owner@example.com";
+    expect((await claudeFor({ ...base, anthropicKeyEnc: seal("sk-ant-own-key-1234567890abcdef") })).payer).toBe("own");
+    expect((await claudeFor({ ...base, isDemo: true })).payer).toBe("free");
+    expect((await claudeFor({ ...base, email: "Owner@Example.com" })).payer).toBe("free");
+    expect((await claudeFor({ ...base, creditKes: 12.5 })).payer).toBe("credits");
+    expect((await claudeFor({ ...base, creditKes: -0.4 })).payer).toBe("none");
+  });
+
+  it("falls back to the rules when nobody has a key", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    expect((await claudeFor({ ...base, creditKes: 50 })).payer).toBe("none");
   });
 });

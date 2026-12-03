@@ -57,11 +57,13 @@ If the email announces an upcoming renewal, use the renewal date as charge_date.
 If the email has no explicit date, use the email's sent date.`;
 
 let client: Anthropic | null = null;
+/** Tally's own client (ANTHROPIC_API_KEY). Users with their own key get theirs from lib/access.ts. */
 export function anthropic() {
   client ??= new Anthropic();
   return client;
 }
 
+/** True when Tally itself has an Anthropic key. */
 export function hasClaude() {
   return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 }
@@ -72,20 +74,20 @@ export type Usage = { inputTokens: number; outputTokens: number };
 export class ClaudeUnavailableError extends Error {}
 
 function unavailable(err: unknown): string | null {
-  if (err instanceof Anthropic.AuthenticationError) return "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.";
+  if (err instanceof Anthropic.AuthenticationError) return "The Anthropic API key was rejected. Check the key and try again.";
   if (err instanceof Anthropic.PermissionDeniedError) return "This Anthropic API key cannot use the extraction model.";
   if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
-    return "Your Anthropic credit balance ran out, so the scan stopped. Emails already read are kept. Add credits and scan again.";
+    return "The Anthropic account behind this key is out of credit, so the scan stopped. Emails already read are kept.";
   }
   return null;
 }
 
-export async function extractWithClaude(email: EmailInput): Promise<{ x: Extraction | null; usage: Usage }> {
+export async function extractWithClaude(email: EmailInput, claude = anthropic()): Promise<{ x: Extraction | null; usage: Usage }> {
   // Haiku 5.5 has no server-side fallback and rejects the option.
   const fallback = EMAIL_MODEL.startsWith("claude-haiku")
     ? {}
     : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
-  const response = await anthropic().beta.messages.parse({
+  const response = await claude.beta.messages.parse({
     model: EMAIL_MODEL,
     max_tokens: 4000,
     ...fallback,
@@ -153,15 +155,15 @@ export function extractWithRules(email: EmailInput): Extraction {
 export type ExtractResult = { x: Extraction | null; by: "claude" | "rules"; usage: Usage };
 
 /**
- * Claude when a key is set, the rules otherwise. If Claude cannot be used at
- * all (no credits, bad key), this throws instead of quietly using the rules,
- * so a scan stops rather than filling up with worse results.
+ * Claude with the given client, the rules when there is none. If Claude cannot
+ * be used at all (no credit, bad key), this throws instead of quietly using
+ * the rules, so a scan stops rather than filling up with worse results.
  */
-export async function extract(email: EmailInput): Promise<ExtractResult> {
+export async function extract(email: EmailInput, claude: Anthropic | null): Promise<ExtractResult> {
   const none = { inputTokens: 0, outputTokens: 0 };
-  if (hasClaude()) {
+  if (claude) {
     try {
-      return { ...(await extractWithClaude(email)), by: "claude" };
+      return { ...(await extractWithClaude(email, claude)), by: "claude" };
     } catch (err) {
       const reason = unavailable(err);
       if (reason) throw new ClaudeUnavailableError(reason);

@@ -1,5 +1,6 @@
 "use server";
 
+import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser, signIn, signOut } from "@/auth";
@@ -9,8 +10,12 @@ import { prisma } from "@/lib/db";
 import { PdfPasswordError } from "@/lib/mpesa";
 import { ingestStatement } from "@/lib/pipeline";
 import { startScan } from "@/lib/scan";
+import { claudeFor, TOP_UP_KES } from "@/lib/access";
+import { EMAIL_MODEL, hasClaude } from "@/lib/extract";
+import { hasPaystack, startPayment } from "@/lib/paystack";
+import { seal } from "@/lib/secret-box";
 import { isDeviceInput, pushToUser, removeDevice, saveDevice } from "@/lib/push";
-import { runReminders, sendTestEmail } from "@/lib/reminders";
+import { appUrl, runReminders, sendTestEmail } from "@/lib/reminders";
 import { displayName, PURCHASE_CATEGORIES, serviceKey, serviceMeta } from "@/lib/services";
 
 export type ActionResult = { ok: boolean; message: string; needsPassword?: boolean };
@@ -41,6 +46,8 @@ export async function signOutAction() {
 
 export async function scanInbox(): Promise<ActionResult> {
   const user = await me();
+  const access = await claudeFor(user);
+  if (access.payer === "none" && hasClaude()) return { ok: false, message: access.reason };
   // Emails are read in the background; the Sources page shows progress.
   try {
     const scan = await startScan(user);
@@ -145,6 +152,47 @@ export async function addManual(_: ActionResult | null, form: FormData): Promise
   });
   refresh();
   return { ok: true, message: `Added ${displayName(v.name)}` };
+}
+
+/** Save the user's own Anthropic key, after checking with Anthropic that it works. */
+export async function saveAnthropicKey(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await me();
+  if (user.isDemo) return { ok: false, message: "Sign in with Google to use your own key." };
+  const apiKey = String(form.get("apiKey") ?? "").trim();
+  if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(apiKey)) return { ok: false, message: "That does not look like an Anthropic API key (it starts with sk-ant-)." };
+  try {
+    // A free call that fails if the key is wrong or cannot use the email model.
+    await new Anthropic({ apiKey, maxRetries: 1 }).models.retrieve(EMAIL_MODEL);
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) return { ok: false, message: "Anthropic rejected that key. Check it and try again." };
+    if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError) {
+      return { ok: false, message: `That key cannot use ${EMAIL_MODEL}, the model Tally reads emails with.` };
+    }
+    return { ok: false, message: "Could not reach Anthropic to check the key. Try again in a moment." };
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { anthropicKeyEnc: seal(apiKey), anthropicKeyHint: apiKey.slice(-4) } });
+  refresh();
+  return { ok: true, message: "Saved. Scans now use your key and are never charged." };
+}
+
+export async function removeAnthropicKey() {
+  const user = await me();
+  await prisma.user.update({ where: { id: user.id }, data: { anthropicKeyEnc: null, anthropicKeyHint: null } });
+  refresh();
+}
+
+/** Send the user to Paystack to buy credits. */
+export async function startTopUp(): Promise<ActionResult> {
+  const user = await me();
+  if (user.isDemo || !user.email) return { ok: false, message: "Sign in with Google to buy credits." };
+  if (!hasPaystack()) return { ok: false, message: "Payments are not set up yet (no PAYSTACK_SECRET_KEY)." };
+  let url: string;
+  try {
+    url = await startPayment({ id: user.id, email: user.email }, TOP_UP_KES, `${appUrl()}/api/paystack/callback`);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+  redirect(url);
 }
 
 export async function updatePurchase(_: ActionResult | null, form: FormData): Promise<ActionResult> {

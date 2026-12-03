@@ -101,6 +101,12 @@ When you sign in, Google warns that the app is unverified. Click **Continue**: t
 | `SCAN_MAX_EMAILS` | no | Most new emails one scan reads. Default 2000. Emails already read are skipped, so the next scan continues further back. |
 | `SCAN_BATCH`, `SCAN_BUDGET_SECONDS` | no | Background scan tuning: emails per batch (default 40) and reading time per request before handing over to the next one (default 210). |
 | `GOOGLE_PICKER_API_KEY` | no | Browser API key for the Google Drive picker on statement uploads. Without it the Drive option is hidden. |
+| `PAYSTACK_SECRET_KEY` | for credits | Paystack secret key (test or live). Without it, users can only bring their own Anthropic key. |
+| `PAYSTACK_WEBHOOK_SECRET` | no | Paystack webhook signing secret (`whsec_...`). When set, webhooks are checked with the newer `Paystack-Signature` header; otherwise with `x-paystack-signature`. |
+| `TOP_UP_KES` | no | Price of one top-up. Default 200. |
+| `CREDIT_MARKUP` | no | Multiplies the Claude cost taken off credits. Default 1 (charge exactly what Claude cost). |
+| `FREE_EMAILS` | no | Comma-separated emails that read with Tally's key at no charge, such as your own. |
+| `KEY_ENCRYPTION_SECRET` | no | Encrypts users' own Anthropic keys. Defaults to `AUTH_SECRET`; changing it means users add their key again. |
 | `FX_LIVE` | no | Set to `off` to stop refreshing exchange rates from the live feed and keep the rates stored in the `ExchangeRate` table. |
 | `APP_TIMEZONE` | no | Time zone for dates. Default `Africa/Nairobi`. |
 | `NEXT_PUBLIC_LOGOS` | no | `off` shows initials instead of loading logos from Google's favicon service. |
@@ -137,6 +143,17 @@ To switch it on, in the same Google Cloud project as the sign-in client:
 2. Create an **API key**. Restrict it to websites (`https://www.annastacia.dev/*`, `http://localhost:3001/*` and `https://docs.google.com/*`) and to the Google Picker API.
 3. Add the `.../auth/drive.file` scope under Google Auth Platform, Data Access.
 4. Set `GOOGLE_PICKER_API_KEY` to that key.
+
+## Paying for Claude
+
+Reading emails and bank statements with Claude costs money, so each user picks one:
+
+- **Their own Anthropic key.** Added on Sources, checked with Anthropic, stored encrypted (AES-256-GCM) and shown only by its last four characters. Anthropic bills them directly; Tally charges nothing.
+- **Credits.** A top-up (KES 200 by default) goes through Paystack checkout, card or M-Pesa. Each scan takes the real Claude cost, converted to KES with the stored rates, off the balance. When it runs out, scanning stops until they top up; emails already read are kept.
+
+Demo accounts and `FREE_EMAILS` read for free. M-Pesa statements never use Claude, and without a key or credits bank statements fall back to the built-in rules.
+
+Paystack setup: set `PAYSTACK_SECRET_KEY`, and in the Paystack dashboard set the webhook URL to `<APP_URL>/api/paystack/webhook` (for example `https://www.annastacia.dev/tally/api/paystack/webhook`). After checkout, Paystack returns the user to `/api/paystack/callback`, which verifies the payment. The webhook verifies it too, and credits are added once per payment, whichever arrives first. Credits are only added after Paystack's verify API confirms the full amount was paid in KES.
 
 ## Notes and limits of this first version
 
