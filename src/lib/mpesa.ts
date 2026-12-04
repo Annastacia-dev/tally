@@ -59,7 +59,8 @@ export function parseStatementText(text: string): MpesaTxn[] {
 }
 
 export function counterpartyOf(details: string): Counterparty | null {
-  const paybill = details.match(/Pay ?Bill(?: Online)? to (\d{4,7}) - (.+?)(?: Acc\.? ?(\S+))?$/i);
+  // The account can contain spaces ("Acc. 0010 5877 7861 50"), so it runs to the end.
+  const paybill = details.match(/Pay ?Bill(?: Online)? to (\d{4,7}) - (.+?)(?: Acc\. ?(.+))?$/i);
   if (paybill) return { kind: "paybill", number: paybill[1], name: paybill[2].trim(), account: paybill[3] ?? null };
   const till = details.match(/(?:Merchant Payment|Buy Goods)(?: Online)? to (\d{4,8}) - (.+)$/i);
   if (till) return { kind: "till", number: till[1], name: till[2].trim(), account: null };
