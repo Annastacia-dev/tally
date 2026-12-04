@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMoney } from "@/lib/money";
 import type { WrappedStats } from "@/lib/wrapped";
 import { Art, Confetti, Decor, type ArtName } from "./wrapped/Art";
+import { WrappedSound, type Sfx } from "./wrapped/sound";
 
 // The Wrapped story: one big stat per slide. Slides move on by themselves
 // (pause any time), or tap and use the arrow keys. Every animation is off
@@ -13,7 +14,7 @@ const SOURCE_NAME: Record<string, string> = { email: "Email", mpesa: "M-Pesa", b
 const DARK = "#17142b";
 const SLIDE_MS = 6500;
 
-type Slide = { bg: string; fg: string; art: ArtName; artSize?: number; confetti?: boolean; body: React.ReactNode };
+type Slide = { bg: string; fg: string; art: ArtName; artSize?: number; confetti?: boolean; sfx: Sfx; body: React.ReactNode };
 
 export function sourceList(sources: string[]) {
   const names = sources.map((s) => SOURCE_NAME[s] ?? s);
@@ -89,6 +90,10 @@ export function WrappedStory({
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Sound starts off: browsers only allow it after a tap, and a page that
+  // suddenly makes noise is unwelcome. The button turns it on.
+  const [soundOn, setSoundOn] = useState(false);
+  const sound = useRef<WrappedSound | null>(null);
   const go = useCallback((step: number) => setAt((i) => Math.min(slides.length - 1, Math.max(0, i + step))), [slides.length]);
 
   useEffect(() => {
@@ -103,6 +108,47 @@ export function WrappedStory({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [go]);
+
+  const toggleSound = () => {
+    sound.current ??= new WrappedSound();
+    if (soundOn) sound.current.stop();
+    else sound.current.start();
+    setSoundOn(!soundOn);
+  };
+
+  // Each slide has its own sound, after a whoosh.
+  useEffect(() => {
+    const s = sound.current;
+    if (!soundOn || !s) return;
+    s.play("whoosh");
+    const t = setTimeout(() => s.play(slides[at].sfx), 180);
+    return () => clearTimeout(t);
+  }, [at, soundOn, slides]);
+
+  // The background tune follows the story: it stops while paused.
+  useEffect(() => {
+    const s = sound.current;
+    if (!soundOn || !s) return;
+    if (paused) s.stopMusic();
+    else s.startMusic();
+    return () => s.stopMusic();
+  }, [soundOn, paused]);
+
+  // Quiet when the tab is hidden, and let go of the audio when leaving the page.
+  useEffect(() => {
+    const onVis = () => {
+      const s = sound.current;
+      if (!s || !soundOn) return;
+      if (document.hidden) s.stop();
+      else {
+        s.start();
+        if (!paused) s.startMusic();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [soundOn, paused]);
+  useEffect(() => () => sound.current?.close(), []);
 
   const share = async () => {
     const text = [
@@ -150,7 +196,18 @@ export function WrappedStory({
           </span>
         ))}
       </div>
-      <div className="relative z-20 flex justify-end px-3 pt-2">
+      <div className="relative z-20 flex justify-between px-3 pt-2">
+        <button
+          type="button"
+          onClick={toggleSound}
+          aria-label={soundOn ? "Turn sound off" : "Turn sound on"}
+          aria-pressed={soundOn}
+          className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${soundOn ? "" : "w-sound-hint"}`}
+          style={{ background: `color-mix(in srgb, ${slide.fg} 18%, transparent)` }}
+        >
+          <span aria-hidden>{soundOn ? "🔊" : "🔇"}</span>
+          {!soundOn && at === 0 && <span>Sound on</span>}
+        </button>
         {!last && (
           <button
             type="button"
@@ -201,6 +258,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   const count = (n: number) => Math.round(n).toLocaleString();
 
   add({
+    sfx: "chime",
     bg: "#7c5cff",
     fg: "#ffffff",
     art: "gift",
@@ -222,6 +280,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   });
 
   add({
+    sfx: "coinRoll",
     bg: "#ffb547",
     art: "wallet",
     body: (
@@ -242,6 +301,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.top.length > 0) {
     add({
+    sfx: "chaChing",
       bg: "#19c39a",
       art: "trophy",
       artSize: 72,
@@ -273,6 +333,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.regular) {
     add({
+    sfx: "coins",
       bg: "#ffa6d5",
       art: "heart",
       body: (
@@ -295,6 +356,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.biggest) {
     add({
+    sfx: "chaChing",
       bg: "#d9f56b",
       art: "rocket",
       body: (
@@ -313,6 +375,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.busiestMonth) {
     add({
+    sfx: "bars",
       bg: "#ece7ff",
       art: "calendar",
       artSize: 80,
@@ -365,6 +428,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
     const time = { morning: "in the morning", afternoon: "in the afternoon", evening: "in the evening", night: "at night" }[s.timeOfDay.label];
     const nightly = s.timeOfDay.label === "night" || s.timeOfDay.label === "evening";
     add({
+    sfx: "chime",
       bg: nightly ? "#2b2560" : "#ffb547",
       fg: nightly ? "#ffffff" : DARK,
       art: nightly ? "moon" : "sun",
@@ -390,6 +454,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.subscriptions.count > 0) {
     add({
+    sfx: "coins",
       bg: "#19c39a",
       art: "repeat",
       body: (
@@ -425,6 +490,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
     const max = s.categories[0].total;
     const emoji: Record<string, string> = { Shopping: "🛍️", "Food & drink": "🍔", Transport: "🚌", Bills: "🧾", Health: "💊", Fun: "🎉" };
     add({
+    sfx: "register",
       bg: "#ffa6d5",
       art: "bag",
       artSize: 88,
@@ -454,6 +520,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   if (s.bySource.length > 1) {
     const icon: Record<string, string> = { email: "📧", mpesa: "📱", bank: "🏦", manual: "✍️" };
     add({
+    sfx: "coins",
       bg: "#d9f56b",
       art: "lens",
       artSize: 88,
@@ -480,6 +547,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   }
 
   add({
+    sfx: "finale",
     bg: "#7c5cff",
     fg: "#ffffff",
     art: "party",

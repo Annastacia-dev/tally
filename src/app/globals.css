@@ -192,6 +192,7 @@ body {
 @keyframes w-flame { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.25); } }
 @keyframes w-spin { to { transform: rotate(360deg); } }
 @keyframes w-confetti { 0% { transform: translateY(-20px) rotate(0); opacity: 1; } 100% { transform: translateY(110cqh) rotate(540deg); opacity: 0.9; } }
+@keyframes w-hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); } 50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); } }
 @keyframes w-fill { from { width: 0; } to { width: 100%; } }
 
 .wrapped-in { animation: wrapped-in 0.45s ease-out both; }
@@ -210,10 +211,11 @@ body {
 .w-confetti { animation: w-confetti 3s linear infinite; }
 .w-stage { container-type: size; }
 .w-fill { animation: w-fill var(--dur, 6s) linear both; }
+.w-sound-hint { animation: w-hint 1.6s ease-out infinite; }
 .w-paused .w-fill, .w-paused .w-float, .w-paused .w-drift { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .wrapped-in, .w-pop, .w-float, .w-rise, .w-grow, .w-grow-x, .w-drift, .w-twinkle, .w-bob, .w-beat, .w-shake, .w-flame, .w-spin { animation: none; }
+  .wrapped-in, .w-pop, .w-float, .w-rise, .w-grow, .w-grow-x, .w-drift, .w-twinkle, .w-bob, .w-beat, .w-shake, .w-flame, .w-spin, .w-sound-hint { animation: none; }
   .w-confetti { display: none; }
   .w-fill { animation: none; width: 100%; }
 }
