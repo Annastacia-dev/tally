@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { DrivePicker } from "./DrivePicker";
 import { scanInbox, uploadStatement, type ActionResult } from "@/app/actions";
 
 function Result({ r }: { r: ActionResult | null }) {
@@ -59,8 +60,19 @@ function ScanProgress({ running }: { running: NonNullable<Running> }) {
   );
 }
 
-export function StatementUpload({ demo, kind }: { demo: boolean; kind: "mpesa" | "bank" }) {
+type Drive = { clientId: string; apiKey: string } | null;
+
+export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "mpesa" | "bank"; drive: Drive }) {
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(uploadStatement, null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [fromDrive, setFromDrive] = useState<string | null>(null);
+  // A PDF picked in Google Drive goes into the same file field as one chosen from this device.
+  const useDriveFile = (file: File) => {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    if (fileInput.current) fileInput.current.files = dt.files;
+    setFromDrive(file.name);
+  };
   return (
     <div>
       <form
@@ -79,12 +91,26 @@ export function StatementUpload({ demo, kind }: { demo: boolean; kind: "mpesa" |
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="flex flex-1 cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-line px-4 py-3 text-sm text-ink-2 hover:border-accent">
             <span className="text-xl" aria-hidden>📄</span>
-            <input type="file" name="statement" accept="application/pdf" className="w-full text-sm file:hidden" />
+            <input
+              ref={fileInput}
+              type="file"
+              name="statement"
+              accept="application/pdf"
+              className="w-full text-sm file:hidden"
+              onChange={() => setFromDrive(null)}
+            />
           </label>
           <button className="btn btn-primary" disabled={pending}>
             {pending ? "Reading..." : kind === "mpesa" ? "Upload M-Pesa statement" : "Upload bank statement"}
           </button>
         </div>
+        {drive && !demo && (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm">
+            <span className="text-ink-2">or</span>
+            <DrivePicker clientId={drive.clientId} apiKey={drive.apiKey} onFile={useDriveFile} />
+            {fromDrive && <span className="text-xs font-semibold text-ink">Picked {fromDrive}. Add the password if it has one, then upload.</span>}
+          </p>
+        )}
         <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className={`font-semibold ${state?.needsPassword ? "text-warn" : "text-ink-2"}`}>PDF password</span>
           <input
