@@ -14,6 +14,11 @@ export const maxDuration = 300;
 export default async function Sources() {
   const user = await requireUser();
   if (!user) redirect("/");
+  // Google Drive picker for statements: needs the OAuth client id and a browser API key.
+  const drive =
+    process.env.AUTH_GOOGLE_ID && process.env.GOOGLE_PICKER_API_KEY
+      ? { clientId: process.env.AUTH_GOOGLE_ID, apiKey: process.env.GOOGLE_PICKER_API_KEY }
+      : null;
   const [scans, google] = await Promise.all([
     prisma.scan.findMany({ where: { userId: user.id }, orderBy: { startedAt: "desc" }, take: 5 }),
     prisma.account.findFirst({ where: { userId: user.id, provider: "google" } }),
@@ -78,11 +83,11 @@ export default async function Sources() {
             <p className="text-sm text-ink-2">
               Many subscriptions are paid by paybill or till and have no email receipt. Open the M-PESA app, go to{" "}
               <b>Statements</b> and request a full statement, then upload the PDF. We look for payments you make on a regular
-              schedule. M-Pesa locks the PDF with a password, usually your ID number: enter it with the file.
+              schedule. M-Pesa locks the PDF with a password, which Safaricom sends you by SMS: enter it with the file.
             </p>
             <p className="mt-1 text-xs text-ink-2">Read on our server. Nothing is sent to Claude.</p>
             <div className="mt-4">
-              <StatementUpload demo={user.isDemo} kind="mpesa" />
+              <StatementUpload demo={user.isDemo} kind="mpesa" drive={drive} />
             </div>
           </div>
         </div>
@@ -103,7 +108,7 @@ export default async function Sources() {
                 : "Read with built-in rules (set ANTHROPIC_API_KEY to use Claude for any bank layout)."}
             </p>
             <div className="mt-4">
-              <StatementUpload demo={user.isDemo} kind="bank" />
+              <StatementUpload demo={user.isDemo} kind="bank" drive={drive} />
             </div>
           </div>
         </div>

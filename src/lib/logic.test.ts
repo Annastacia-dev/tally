@@ -91,6 +91,22 @@ describe("M-Pesa", () => {
     expect(rows[0].withdrawn).toBe(1099);
   });
 
+  it("parses newer statements that leave out the empty amount column", () => {
+    const rows = parseStatementText(`Receipt No. Completion Time Details Transaction Status Paid In Withdrawn Balance
+TBB2222221 2026-11-30 14:21:59 Merchant Payment Online to
+5123987 - IRON PARADISE
+GYM
+Completed -200.00 1,673.40
+TBB2222222 2026-11-28 17:28:08 Unit Trust Withdraw From
+4145555 - SAMPLE MMF
+Completed 2,500.00 7,626.40
+TBB2222223 2026-11-28 14:19:09 Pay Bill Online to 444174 - SHOWMAX AFRICA Acc. 0712345678 Completed -1,099.00 5,126.40`);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({ details: "Merchant Payment Online to 5123987 - IRON PARADISE GYM", withdrawn: 200, paidIn: 0 });
+    expect(rows[1]).toMatchObject({ paidIn: 2500, withdrawn: 0 });
+    expect(counterpartyOf(rows[2].details)).toMatchObject({ kind: "paybill", number: "444174" });
+  });
+
   it("extracts paybill and till counterparties", () => {
     expect(counterpartyOf("Pay Bill Online to 444174 - SHOWMAX AFRICA Acc. 0712345678")).toMatchObject({ kind: "paybill", number: "444174", account: "0712345678" });
     expect(counterpartyOf("Merchant Payment to 5123987 - IRON PARADISE GYM")).toMatchObject({ kind: "till", name: "IRON PARADISE GYM" });
