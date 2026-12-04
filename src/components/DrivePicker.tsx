@@ -11,14 +11,20 @@ import { useState } from "react";
 
 type TokenResponse = { access_token?: string; error?: string };
 type TokenClient = { callback: (r: TokenResponse) => void; requestAccessToken: (o?: { prompt?: string }) => void };
-type PickerDoc = Record<string, string>;
+type TokenClientConfig = {
+  client_id: string;
+  scope: string;
+  callback: (r: TokenResponse) => void;
+  error_callback?: (e: { type?: string; message?: string }) => void;
+};
+type PickerDoc =Record<string, string>;
 type PickerData = Record<string, unknown>;
 
 declare global {
   interface Window {
     gapi?: { load: (lib: string, cb: () => void) => void };
     google?: {
-      accounts?: { oauth2: { initTokenClient: (o: { client_id: string; scope: string; callback: (r: TokenResponse) => void }) => TokenClient } };
+      accounts?: { oauth2: { initTokenClient: (o: TokenClientConfig) => TokenClient } };
       // The Picker API has no published types; only the members used below.
       picker?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
     };
@@ -57,6 +63,15 @@ function getToken(clientId: string) {
         token = { value: r.access_token, expires: Date.now() + 50 * 60_000 };
         resolve(r.access_token);
       },
+      // The Google window was blocked or closed before access was given.
+      error_callback: (e) =>
+        reject(
+          new Error(
+            e.type === "popup_failed_to_open"
+              ? "Your browser blocked the Google window. Allow pop-ups for this site and try again."
+              : "Google Drive was closed before access was given.",
+          ),
+        ),
     });
     client.requestAccessToken({ prompt: "" });
   });
