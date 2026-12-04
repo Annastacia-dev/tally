@@ -66,12 +66,19 @@ export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "m
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(uploadStatement, null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [fromDrive, setFromDrive] = useState<string | null>(null);
+  const [hasFile, setHasFile] = useState(false);
+  const [password, setPassword] = useState("");
+  // M-Pesa statements are always locked, so the password is required for them;
+  // other PDFs only once Tally has found the file is locked.
+  const needsPassword = kind === "mpesa" || Boolean(state?.needsPassword);
+  const ready = hasFile && (!needsPassword || password.trim() !== "");
   // A PDF picked in Google Drive goes into the same file field as one chosen from this device.
   const useDriveFile = (file: File) => {
     const dt = new DataTransfer();
     dt.items.add(file);
     if (fileInput.current) fileInput.current.files = dt.files;
     setFromDrive(file.name);
+    setHasFile(true);
   };
   return (
     <div>
@@ -97,10 +104,17 @@ export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "m
               name="statement"
               accept="application/pdf"
               className="w-full text-sm file:hidden"
-              onChange={() => setFromDrive(null)}
+              onChange={(e) => {
+                setFromDrive(null);
+                setHasFile(Boolean(e.currentTarget.files?.length));
+              }}
             />
           </label>
-          <button className="btn btn-primary" disabled={pending}>
+          <button
+            className="btn btn-primary"
+            disabled={pending || !ready}
+            title={!hasFile ? "Choose a PDF first" : !ready ? "Enter the PDF password first" : undefined}
+          >
             {pending ? "Reading..." : kind === "mpesa" ? "Upload M-Pesa statement" : "Upload bank statement"}
           </button>
         </div>
@@ -108,7 +122,7 @@ export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "m
           <p className="flex flex-wrap items-center gap-x-2 text-sm">
             <span className="text-ink-2">or</span>
             <DrivePicker clientId={drive.clientId} apiKey={drive.apiKey} onFile={useDriveFile} />
-            {fromDrive && <span className="text-xs font-semibold text-ink">Picked {fromDrive}. Add the password if it has one, then upload.</span>}
+            {fromDrive && <span className="text-xs font-semibold text-ink">Picked {fromDrive}. {needsPassword ? "Add the password, then upload." : "Add the password if it has one, then upload."}</span>}
           </p>
         )}
         <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -117,6 +131,9 @@ export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "m
             type="password"
             name="password"
             autoComplete="off"
+            required={needsPassword}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             className={`input max-w-56 py-1.5 ${state?.needsPassword ? "border-warn" : ""}`}
             placeholder={kind === "mpesa" ? "From the Safaricom SMS" : "If the PDF has one"}
           />
