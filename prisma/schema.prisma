@@ -109,6 +109,7 @@ model Subscription {
   cycle             String // weekly | monthly | quarterly | yearly | unknown
   plan              String?
   category          String?
+  tags              String[]  @default([]) // the user's own labels, e.g. Rent. Rescans leave them alone.
   domain            String? // used for the logo
   lastChargedAt     DateTime?
   nextRenewalAt     DateTime?

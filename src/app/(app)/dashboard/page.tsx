@@ -8,6 +8,7 @@ import { fmtDate, TZ } from "@/lib/dates";
 import { convert, formatMoney } from "@/lib/money";
 import { ratesInfo } from "@/lib/rates";
 import { dashboardData } from "@/lib/queries";
+import { CYCLE_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { brandColor } from "@/lib/services";
 import { PurchasesView } from "./Purchases";
 
@@ -30,16 +31,6 @@ function Tabs({ tab }: { tab: Tab }) {
     </nav>
   );
 }
-
-const CYCLE_LABEL: Record<string, string> = {
-  weekly: "/wk",
-  monthly: "/mo",
-  quarterly: "/qtr",
-  yearly: "/yr",
-  unknown: "",
-};
-
-const SOURCE_LABEL: Record<string, string> = { email: "📧 Email", mpesa: "📱 M-Pesa", bank: "🏦 Bank", manual: "✍️ Manual" };
 
 /** Which exchange rates the totals use. The feed asks for this credit. */
 function RatesNote({ home }: { home: string }) {
@@ -214,7 +205,12 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {data.active.map((s) => (
-            <article key={s.id} className="card flex flex-col gap-3 p-4 transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_var(--edge)]">
+            <Link
+              key={s.id}
+              href={`/dashboard/subscriptions/${s.id}`}
+              aria-label={`${s.name}: see payments and tags`}
+              className="card flex flex-col gap-3 p-4 transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_var(--edge)]"
+            >
               <div className="flex items-center gap-3">
                 <ServiceLogo name={s.name} color={brandColor(s.key)} domain={s.domain} />
                 <div className="min-w-0 flex-1">
@@ -232,11 +228,16 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
                   <span key={src} className="chip">{SOURCE_LABEL[src] ?? src}</span>
                 ))}
                 {s.status === "detected" && <span className="chip bg-sun/25 text-ink">needs review</span>}
+                {s.tags.map((t) => (
+                  <span key={t} className="chip bg-accent/15">
+                    {t}
+                  </span>
+                ))}
                 <span className="ml-auto text-xs text-ink-2">
                   {s.nextRenewalAt ? `Renews ${s.nextRenewalAt.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" })}` : "No date"}
                 </span>
               </div>
-            </article>
+            </Link>
           ))}
         </div>
       </section>
@@ -247,12 +248,17 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
           <p className="text-sm text-ink-2">We expected a charge for these and did not see one. They are left out of your totals.</p>
           <ul className="mt-3 flex flex-wrap gap-2">
             {cancelled.map((s) => (
-              <li key={s.id} className="flex items-center gap-2 rounded-2xl bg-surface-2 py-1.5 pl-1.5 pr-3 text-sm">
-                <ServiceLogo name={s.name} color={brandColor(s.key)} domain={s.domain} size={28} />
-                <span className="font-semibold">{s.name}</span>
-                <span className="text-ink-2">
-                  last paid {s.lastChargedAt?.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" })}
-                </span>
+              <li key={s.id}>
+                <Link
+                  href={`/dashboard/subscriptions/${s.id}`}
+                  className="flex items-center gap-2 rounded-2xl bg-surface-2 py-1.5 pl-1.5 pr-3 text-sm transition hover:bg-line"
+                >
+                  <ServiceLogo name={s.name} color={brandColor(s.key)} domain={s.domain} size={28} />
+                  <span className="font-semibold">{s.name}</span>
+                  <span className="text-ink-2">
+                    last paid {s.lastChargedAt?.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" })}
+                  </span>
+                </Link>
               </li>
             ))}
           </ul>
