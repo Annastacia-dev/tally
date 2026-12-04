@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/dashboard", label: "Home", icon: "🏠" },
   { href: "/review", label: "Review", icon: "✅" },
   { href: "/sources", label: "Sources", icon: "📥" },
+  { href: "/wrapped", label: "Wrapped", icon: "🎁" },
 ];
 
 export function DesktopNav({ pending }: { pending: number }) {

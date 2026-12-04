@@ -115,6 +115,10 @@ TBB2222223 2026-11-28 14:19:09 Pay Bill Online to 444174 - SHOWMAX AFRICA Acc. 0
     expect(counterpartyOf("Pay Bill Online to 444174 - SHOWMAX AFRICA Acc. 0712345678")).toMatchObject({ kind: "paybill", number: "444174", account: "0712345678" });
     expect(counterpartyOf("Merchant Payment to 5123987 - IRON PARADISE GYM")).toMatchObject({ kind: "till", name: "IRON PARADISE GYM" });
     expect(counterpartyOf("Customer Transfer to 0722 *** 431 JOHN K")).toBeNull();
+    expect(counterpartyOf("Pay Bill to 247247 - Sample Paybill Account Acc. 0010 5877 7861 50")).toMatchObject({
+      name: "Sample Paybill Account",
+      account: "0010 5877 7861 50",
+    });
   });
 
   it("finds recurring payments only", () => {
