@@ -1,6 +1,8 @@
 import { prisma } from "./db";
 import { addCycle, inferSubscription, type Cycle } from "./cycles";
-import { extract, hasClaude, type EmailInput } from "./extract";
+import type Anthropic from "@anthropic-ai/sdk";
+import { charge, claudeFor } from "./access";
+import { extract, MODEL, type EmailInput } from "./extract";
 import { findBankRecurring, readBankStatement } from "./bank";
 import { counterpartyOf, findRecurring, parseStatementText, pdfToText } from "./mpesa";
 import { mentionsMoney } from "./prefilter";
@@ -49,6 +51,7 @@ export async function readEmails(
   userId: string,
   ids: string[],
   load: (id: string) => Promise<EmailInput>,
+  claude: Anthropic | null,
   onProgress?: (processed: number, tokens: { inputTokens: number; outputTokens: number }) => Promise<unknown>,
 ): Promise<ReadResult> {
   // Skip emails read in earlier scans, before spending quota on them.
@@ -70,12 +73,12 @@ export async function readEmails(
         processed++;
         return;
       }
-      const { x, by, usage } = await extract(email);
+      const { x, by, usage } = await extract(email, claude);
       tokens.inputTokens += usage.inputTokens;
       tokens.outputTokens += usage.outputTokens;
       // Only count an email as read once Claude has read it (or when Claude is
       // not set up), so a fallback result is retried by a later scan.
-      if (by === "claude" || !hasClaude()) {
+      if (by === "claude" || !claude) {
         await prisma.readEmail.createMany({ data: [{ userId, messageId: id }], skipDuplicates: true });
       }
     processed++;
@@ -229,7 +232,12 @@ export async function ingestStatement(
     return { kind: "mpesa", reader: "mpesa", transactions: mpesa.length, recurring: recurring.length, newCharges, purchases };
   }
 
-  const { txns, reader } = await readBankStatement(text);
+  // Bank layouts vary, so Claude reads them when the user has a key or credits;
+  // otherwise the built-in rules do their best, at no charge.
+  const access = await claudeFor(userId);
+  const claude = access.payer === "none" ? null : access.client;
+  const { txns, reader, usage } = await readBankStatement(text, claude);
+  if (access.payer !== "none") await charge(userId, access.payer, usage, MODEL);
   if (txns.length === 0) {
     throw new Error("No transactions found. Upload a full bank or card statement PDF covering at least three months.");
   }

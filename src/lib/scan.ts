@@ -2,7 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { fixtureEmails } from "@/fixtures/emails";
 import { prisma } from "./db";
-import { EMAIL_MODEL, type EmailInput } from "./extract";
+import { charge, claudeFor } from "./access";
+import { EMAIL_MODEL, hasClaude, type EmailInput } from "./extract";
 import { accessToken, fetchEmail, listBillingMessageIds } from "./gmail";
 import { alreadyRead, readEmails, rebuildSubscriptions } from "./pipeline";
 import { pushToUser } from "./push";
@@ -87,11 +88,23 @@ export async function runScanBatch(scanId: string): Promise<"more" | "done" | "b
     const started = Date.now();
     let pending = scan.pending;
     while (pending.length > 0 && Date.now() - started < BUDGET_MS) {
+      // Checked before every batch: credits can run out, or a key be added, mid-scan.
+      const access = await claudeFor(scan.userId);
+      if (access.payer === "none" && hasClaude()) throw new Error(`Stopped: ${access.reason} Emails already read are kept.`);
+      const payer = access.payer === "none" ? null : access.payer;
+      const claude = access.payer === "none" ? null : access.client;
+      if (payer && payer !== scan.payer) await prisma.scan.update({ where: { id: scanId }, data: { payer } });
+
       const batch = pending.slice(0, BATCH);
       const done = scan.processed + (scan.pending.length - pending.length);
-      const res = await readEmails(scan.userId, batch, load, (n) =>
-        prisma.scan.update({ where: { id: scanId }, data: { processed: done + n } }),
-      );
+      // Charge credits as tokens are used, so a batch that fails part way is still paid for.
+      let billed = { inputTokens: 0, outputTokens: 0 };
+      const res = await readEmails(scan.userId, batch, load, claude, async (n, tokens) => {
+        const delta = { inputTokens: tokens.inputTokens - billed.inputTokens, outputTokens: tokens.outputTokens - billed.outputTokens };
+        billed = { ...tokens };
+        const kes = payer ? await charge(scan.userId, payer, delta, EMAIL_MODEL) : 0;
+        await prisma.scan.update({ where: { id: scanId }, data: { processed: done + n, ...(kes && { costKes: { increment: kes } }) } });
+      });
       pending = pending.slice(batch.length);
       await prisma.scan.update({
         where: { id: scanId },

@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Cycle } from "./cycles";
-import { anthropic, hasClaude, MODEL } from "./extract";
+import { MODEL, type Usage } from "./extract";
 import { detectRecurring } from "./recurring";
 import { displayName, findKnownService, serviceKey } from "./services";
 
@@ -192,9 +192,9 @@ function chunks(text: string): string[] {
   return out;
 }
 
-async function readChunk(text: string, depth = 0): Promise<z.infer<typeof BankSchema>> {
+async function readChunk(claude: Anthropic, usage: Usage, text: string, depth = 0): Promise<z.infer<typeof BankSchema>> {
   // Streaming, because a long statement can produce a large output.
-  const stream = anthropic().beta.messages.stream({
+  const stream = claude.beta.messages.stream({
     model: MODEL,
     max_tokens: 32000,
     betas: ["server-side-fallback-2026-07-01"],
@@ -204,20 +204,25 @@ async function readChunk(text: string, depth = 0): Promise<z.infer<typeof BankSc
     messages: [{ role: "user", content: text }],
   });
   const msg = await stream.finalMessage();
+  usage.inputTokens += msg.usage.input_tokens;
+  usage.outputTokens += msg.usage.output_tokens;
   if (msg.stop_reason === "refusal") throw new Error("Claude declined to read this statement.");
   if (msg.stop_reason === "max_tokens") {
     // Too many rows for one answer: halve the page range and try again.
     if (depth >= 3 || text.length < 2000) throw new Error("Statement too long to read in one go.");
     const mid = text.lastIndexOf("\n", text.length / 2);
-    const [a, b] = await Promise.all([readChunk(text.slice(0, mid), depth + 1), readChunk(text.slice(mid), depth + 1)]);
+    const [a, b] = await Promise.all([
+      readChunk(claude, usage, text.slice(0, mid), depth + 1),
+      readChunk(claude, usage, text.slice(mid), depth + 1),
+    ]);
     return { currency: a.currency || b.currency, transactions: [...a.transactions, ...b.transactions] };
   }
   const json = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   return BankSchema.parse(JSON.parse(json));
 }
 
-export async function readBankWithClaude(text: string): Promise<BankTxn[]> {
-  const parts = await Promise.all(chunks(text).map((c) => readChunk(c)));
+export async function readBankWithClaude(claude: Anthropic, text: string, usage: Usage): Promise<BankTxn[]> {
+  const parts = await Promise.all(chunks(text).map((c) => readChunk(claude, usage, c)));
   const out: BankTxn[] = [];
   for (const part of parts) {
     const currency = (part.currency || "KES").toUpperCase().replace("KSH", "KES");
@@ -231,18 +236,25 @@ export async function readBankWithClaude(text: string): Promise<BankTxn[]> {
   return withRefs(out);
 }
 
-/** Debits from a bank statement, using Claude when available. */
-export async function readBankStatement(text: string): Promise<{ txns: BankTxn[]; reader: "claude" | "rules" }> {
-  if (hasClaude()) {
+/**
+ * Debits from a bank statement: with Claude when a client is given, else the
+ * built-in rules. Usage counts the tokens Claude used, even if it failed.
+ */
+export async function readBankStatement(
+  text: string,
+  claude: Anthropic | null,
+): Promise<{ txns: BankTxn[]; reader: "claude" | "rules"; usage: Usage }> {
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  if (claude) {
     try {
-      const txns = await readBankWithClaude(text);
-      if (txns.length > 0) return { txns, reader: "claude" };
+      const txns = await readBankWithClaude(claude, text, usage);
+      if (txns.length > 0) return { txns, reader: "claude", usage };
     } catch (err) {
       if (err instanceof Anthropic.RateLimitError) throw err;
       console.error("[bank] Claude failed, using rules", err);
     }
   }
-  return { txns: readBankWithRules(text), reader: "rules" };
+  return { txns: readBankWithRules(text), reader: "rules", usage };
 }
 
 export function findBankRecurring(txns: BankTxn[]): BankRecurring[] {
