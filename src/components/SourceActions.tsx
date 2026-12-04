@@ -118,7 +118,7 @@ export function StatementUpload({ demo, kind, drive }: { demo: boolean; kind: "m
             name="password"
             autoComplete="off"
             className={`input max-w-56 py-1.5 ${state?.needsPassword ? "border-warn" : ""}`}
-            placeholder={kind === "mpesa" ? "Usually your ID number" : "If the PDF has one"}
+            placeholder={kind === "mpesa" ? "From the Safaricom SMS" : "If the PDF has one"}
           />
           <span className="text-xs text-ink-2">Only used to open the file. Never saved.</span>
         </label>

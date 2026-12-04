@@ -142,7 +142,7 @@ To switch it on, in the same Google Cloud project as the sign-in client:
 
 - Inbox scans run in the background. Starting one saves the matching email ids on the scan; each request reads them 40 at a time for about three and a half minutes, then hands the rest to a fresh request (`/api/scan/continue`, signed with `AUTH_SECRET`). A scan whose request dies is picked up again when Sources is opened, or by the daily cron. A notification is sent when a long scan finishes.
 - Exchange rates live in the `ExchangeRate` table (KES per unit of each currency). The free [ExchangeRate-API](https://www.exchangerate-api.com) feed (open.er-api.com) refreshes it every 12 hours. To pin a rate, set it on its row and mark the row `manual`; the feed leaves manual rows alone. Totals convert everything to KES.
-- Locked statement PDFs (M-Pesa uses your ID number) open with the password typed next to the file. The password is only used to read the file and is never stored.
+- Locked statement PDFs (Safaricom sends the M-Pesa password by SMS) open with the password typed next to the file. The password is only used to read the file and is never stored.
 - One-off purchases can be edited, recategorised or removed from Home. Removed ones stay hidden, so a rescan does not add them back.
 - Logos come from Google's favicon service when the domain is known, with a coloured initial as fallback.
 

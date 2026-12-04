@@ -83,7 +83,7 @@ export default async function Sources() {
             <p className="text-sm text-ink-2">
               Many subscriptions are paid by paybill or till and have no email receipt. Open the M-PESA app, go to{" "}
               <b>Statements</b> and request a full statement, then upload the PDF. We look for payments you make on a regular
-              schedule. M-Pesa locks the PDF with a password, usually your ID number: enter it with the file.
+              schedule. M-Pesa locks the PDF with a password, which Safaricom sends you by SMS: enter it with the file.
             </p>
             <p className="mt-1 text-xs text-ink-2">Read on our server. Nothing is sent to Claude.</p>
             <div className="mt-4">

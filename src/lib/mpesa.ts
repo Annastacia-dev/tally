@@ -88,7 +88,7 @@ export class PdfPasswordError extends Error {
   constructor(readonly reason: "missing" | "wrong") {
     super(
       reason === "missing"
-        ? "This PDF is locked with a password. Enter the password and upload again. M-Pesa statements usually use your ID number."
+        ? "This PDF is locked with a password. Enter the password and upload again. For M-Pesa statements, Safaricom sends the password by SMS."
         : "That password did not open the PDF. Check it and try again.",
     );
   }
