@@ -45,6 +45,13 @@ export function detectRecurring<T>(
     const fit = gaps.filter((g) => cycleFromGap(g) === cycle).length / gaps.length;
     if (fit < 0.6) continue;
 
+    // Two payments are weak evidence: only count them if they are identical
+    // and at least a month apart. And most payments to this payee must look
+    // alike, so a shop paid different amounts now and then is not a subscription.
+    const identicalPair = similar.length === 2 && by.amount(similar[0]) === by.amount(similar[1]) && cycle !== "weekly";
+    if (similar.length < 3 && !identicalPair) continue;
+    if (similar.length < list.length / 2) continue;
+
     results.push({
       items: similar,
       cycle,

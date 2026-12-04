@@ -32,8 +32,11 @@ export type RecurringPayment = {
 
 const num = (s: string) => Math.abs(Number(s.replace(/,/g, "")));
 
+// Older statements print Paid In, Withdrawn and Balance on every row. Newer
+// ones leave the empty column out, so a row has a signed amount and the
+// balance: negative is money out, positive is money in.
 const ROW =
-  /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+(.+?)\s+(Completed|Failed|Reversed|Cancelled)\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})/g;
+  /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+(.+?)\s+(Completed|Failed|Reversed|Cancelled)\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?/g;
 
 export function parseStatementText(text: string): MpesaTxn[] {
   const flat = text.replace(/\s+/g, " ");
@@ -45,8 +48,11 @@ export function parseStatementText(text: string): MpesaTxn[] {
       at: new Date(`${m[2]}T${m[3]}+03:00`),
       details: m[4].trim(),
       status: m[5],
-      paidIn: num(m[6]),
-      withdrawn: num(m[7]),
+      ...(m[8] !== undefined
+        ? { paidIn: num(m[6]), withdrawn: num(m[7]) }
+        : m[6].startsWith("-")
+          ? { paidIn: 0, withdrawn: num(m[6]) }
+          : { paidIn: num(m[6]), withdrawn: 0 }),
     });
   }
   return out;
