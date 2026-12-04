@@ -98,6 +98,32 @@ export async function setStatus(id: string, status: "confirmed" | "dismissed" | 
   refresh();
 }
 
+const MAX_TAGS = 8;
+
+/** Add a label of the user's own, such as Rent, to a subscription. */
+export async function addTag(id: string, raw: string): Promise<ActionResult> {
+  const user = await me();
+  const tag = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+  if (!tag) return { ok: false, message: "Type a tag first." };
+  const sub = await prisma.subscription.findFirst({ where: { id, userId: user.id }, select: { tags: true } });
+  if (!sub) return { ok: false, message: "That subscription is gone." };
+  if (sub.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) return { ok: true, message: "Already tagged." };
+  if (sub.tags.length >= MAX_TAGS) return { ok: false, message: `Up to ${MAX_TAGS} tags per subscription.` };
+  await prisma.subscription.update({ where: { id }, data: { tags: [...sub.tags, tag] } });
+  refresh();
+  revalidatePath(`/dashboard/subscriptions/${id}`);
+  return { ok: true, message: `Tagged ${tag}.` };
+}
+
+export async function removeTag(id: string, tag: string) {
+  const user = await me();
+  const sub = await prisma.subscription.findFirst({ where: { id, userId: user.id }, select: { tags: true } });
+  if (!sub) return;
+  await prisma.subscription.update({ where: { id }, data: { tags: sub.tags.filter((t) => t !== tag) } });
+  refresh();
+  revalidatePath(`/dashboard/subscriptions/${id}`);
+}
+
 export async function confirmAll() {
   const user = await me();
   await prisma.subscription.updateMany({ where: { userId: user.id, status: "detected" }, data: { status: "confirmed" } });
