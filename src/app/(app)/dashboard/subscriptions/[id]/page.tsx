@@ -97,27 +97,33 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
             ⚠ You were charged on {fmtDate(sub.lastChargedAt!, long)}, after you marked this cancelled. Check that it really stopped.
           </p>
         )}
-        <form action={setCancelled.bind(null, sub.id, !sub.cancelledAt)} className="mt-4 flex flex-wrap items-center gap-3 border-t-2 border-line pt-4">
-          {!sub.cancelledAt && (
-            <>
-              <label className="flex items-center gap-2 text-sm">
-                <span className="whitespace-nowrap font-semibold">Cancelled on</span>
-                <input type="date" name="cancelledOn" max={isoDay(new Date())} className="input py-1" aria-describedby="cancel-hint" />
-                <span className="text-xs text-ink-2">(optional)</span>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="trial" defaultChecked={charges.length === 0} />
-                <span className="font-semibold">It was a free trial</span>
-              </label>
-            </>
+        <div className="mt-4 border-t-2 border-line pt-3 text-sm">
+          {sub.cancelledAt ? (
+            <form action={setCancelled.bind(null, sub.id, false)} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-ink-2">Left out of your totals and reminders. Its payments stay here.</span>
+              <CancelButton cancelled />
+            </form>
+          ) : (
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-ink-2 [&::-webkit-details-marker]:hidden">
+                <span>Stopped paying for this?</span>
+                <span className="font-semibold text-accent group-open:hidden">Mark as cancelled</span>
+                <span className="hidden font-semibold text-accent group-open:inline">Not now</span>
+              </summary>
+              <form action={setCancelled.bind(null, sub.id, true)} className="mt-3 flex flex-wrap items-end gap-3 rounded-xl bg-surface-2 p-3">
+                <label className="grid gap-1">
+                  <span className="text-xs font-semibold text-ink-2">Cancelled on (empty means today)</span>
+                  <input type="date" name="cancelledOn" max={isoDay(new Date())} className="input py-1.5" />
+                </label>
+                <label className="flex items-center gap-2 pb-2">
+                  <input type="checkbox" name="trial" defaultChecked={charges.length === 0} />
+                  <span>It was a free trial</span>
+                </label>
+                <CancelButton cancelled={false} />
+              </form>
+            </details>
           )}
-          <CancelButton cancelled={Boolean(sub.cancelledAt)} />
-          <span id="cancel-hint" className="w-full text-xs text-ink-2">
-            {sub.cancelledAt
-              ? "It is left out of your totals and reminders. Its payments stay here."
-              : "Stopped paying for this? It leaves your totals and reminders. Its payments stay here. Leave the date empty to use today."}
-          </span>
-        </form>
+        </div>
       </section>
 
       <section className="card p-5">
