@@ -7,6 +7,7 @@ import { findBankRecurring, readBankStatement } from "./bank";
 import { counterpartyOf, findRecurring, parseStatementText, pdfToText } from "./mpesa";
 import { mentionsMoney } from "./prefilter";
 import { cleanServiceName, displayName, purchaseCategory, serviceKey, serviceMeta } from "./services";
+import { planBank, planMpesa } from "./statement-store";
 
 // Glue between sources (email, M-Pesa, bank) and the Subscription table.
 
@@ -150,28 +151,20 @@ type StatementPurchase = { ref: string; merchant: string; amount: number; curren
 // Bank rows that are moving money around rather than buying something.
 const NOT_A_PURCHASE = /\b(atm|cash withdrawal|transfer|trf|salary|loan|reversal|interest|charges?|fee|tax|levy)\b/i;
 
-/** One-off payments from a statement: everything paid out that is not part of a recurring payment. */
-async function storePurchases(userId: string, source: "mpesa" | "bank", rows: StatementPurchase[]) {
-  if (rows.length === 0) return 0;
-  const res = await prisma.purchase.createMany({
-    data: rows.map((r) => {
-      const merchant = displayName(cleanServiceName(r.merchant));
-      return {
-        userId,
-        source,
-        sourceRef: r.ref,
-        merchant,
-        merchantKey: serviceKey(merchant),
-        category: purchaseCategory(merchant),
-        amount: r.amount,
-        currency: r.currency,
-        at: r.at,
-        snippet: r.snippet,
-      };
-    }),
-    skipDuplicates: true,
-  });
-  return res.count;
+function purchaseRow(userId: string, source: "mpesa" | "bank", r: StatementPurchase) {
+  const merchant = displayName(cleanServiceName(r.merchant));
+  return {
+    userId,
+    source,
+    sourceRef: r.ref,
+    merchant,
+    merchantKey: serviceKey(merchant),
+    category: purchaseCategory(merchant),
+    amount: r.amount,
+    currency: r.currency,
+    at: r.at,
+    snippet: r.snippet,
+  };
 }
 
 type StatementCharge = {
@@ -218,12 +211,12 @@ export async function ingestStatement(
         snippet: t.details,
       })),
     );
-    const newCharges = await storeCharges(userId, "mpesa", charges);
     // Paybill and till payments that do not repeat. Money sent to people is left out.
     const inRecurring = new Set(recurring.flatMap((r) => r.txns.map((t) => t.receipt)));
-    const purchases = await storePurchases(
+    const { newCharges, purchases } = await storeStatement(
       userId,
       "mpesa",
+      charges,
       mpesa.flatMap((t) => {
         const cp = t.status === "Completed" && t.withdrawn > 0 && !inRecurring.has(t.receipt) ? counterpartyOf(t.details) : null;
         return cp ? [{ ref: t.receipt, merchant: cp.name, amount: t.withdrawn, currency: "KES", at: t.at, snippet: t.details }] : [];
@@ -255,11 +248,11 @@ export async function ingestStatement(
       snippet: t.description,
     })),
   );
-  const newCharges = await storeCharges(userId, "bank", charges);
   const inRecurring = new Set(recurring.flatMap((r) => r.txns.map((t) => t.ref)));
-  const purchases = await storePurchases(
+  const { newCharges, purchases } = await storeStatement(
     userId,
     "bank",
+    charges,
     txns
       .filter((t) => !inRecurring.has(t.ref) && !NOT_A_PURCHASE.test(t.description))
       .map((t) => ({ ref: t.ref, merchant: t.payee, amount: t.amount, currency: t.currency, at: t.at, snippet: t.description })),
@@ -267,29 +260,44 @@ export async function ingestStatement(
   return { kind: "bank", reader, transactions: txns.length, recurring: recurring.length, newCharges, purchases };
 }
 
-async function storeCharges(userId: string, source: "mpesa" | "bank", charges: StatementCharge[]) {
-  const seen = new Set(
-    (await prisma.charge.findMany({ where: { userId, source }, select: { sourceRef: true } })).map((c) => c.sourceRef),
-  );
-  const fresh = charges.filter((c) => !seen.has(c.ref) && seen.add(c.ref));
-  // One round trip instead of one per row: statements can hold dozens of charges.
-  await prisma.charge.createMany({
-    data: fresh.map((c) => ({
-      userId,
-      source,
-      sourceRef: c.ref,
-      serviceName: c.serviceName,
-      serviceKey: c.serviceKey,
-      amount: c.amount,
-      currency: c.currency,
-      chargedAt: c.at,
-      cycleHint: c.cycle,
-      confidence: c.confidence,
-      snippet: c.snippet,
-    })),
-  });
+/** Store what a statement adds, skipping payments already stored from an earlier statement. */
+async function storeStatement(userId: string, source: "mpesa" | "bank", charges: StatementCharge[], rows: StatementPurchase[]) {
+  const dates = [...charges, ...rows].map((r) => r.at.getTime());
+  if (dates.length === 0) return { newCharges: 0, purchases: 0 };
+  // A day either side, so a row on the edge of the range is still compared.
+  const range = { gte: new Date(Math.min(...dates) - 86_400_000), lte: new Date(Math.max(...dates) + 86_400_000) };
+  const [storedCharges, storedPurchases] = await Promise.all([
+    prisma.charge.findMany({ where: { userId, source, chargedAt: range }, select: { id: true, sourceRef: true, chargedAt: true, amount: true } }),
+    prisma.purchase.findMany({ where: { userId, source, at: range }, select: { id: true, sourceRef: true, at: true, amount: true } }),
+  ]);
+  const stored = {
+    charges: storedCharges.map((c) => ({ id: c.id, ref: c.sourceRef, at: c.chargedAt, amount: c.amount })),
+    purchases: storedPurchases.map((p) => ({ id: p.id, ref: p.sourceRef, at: p.at, amount: p.amount })),
+  };
+  const plan = source === "mpesa" ? planMpesa(stored, charges, rows) : planBank(stored, charges, rows);
+  // One round trip each instead of one per row: statements can hold hundreds of rows.
+  await prisma.$transaction([
+    prisma.purchase.deleteMany({ where: { userId, id: { in: plan.dropPurchases } } }),
+    prisma.charge.createMany({
+      data: plan.addCharges.map((c) => ({
+        userId,
+        source,
+        sourceRef: c.ref,
+        serviceName: c.serviceName,
+        serviceKey: c.serviceKey,
+        amount: c.amount,
+        currency: c.currency,
+        chargedAt: c.at,
+        cycleHint: c.cycle,
+        confidence: c.confidence,
+        snippet: c.snippet,
+      })),
+      skipDuplicates: true,
+    }),
+    prisma.purchase.createMany({ data: plan.addPurchases.map((r) => purchaseRow(userId, source, r)), skipDuplicates: true }),
+  ]);
   await rebuildSubscriptions(userId);
-  return fresh.length;
+  return { newCharges: plan.addCharges.length, purchases: plan.addPurchases.length };
 }
 
 /** Re-derive every subscription from its charges. Keeps user edits and decisions. */

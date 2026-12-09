@@ -115,6 +115,7 @@ model Subscription {
   nextRenewalAt     DateTime?
   status            String    @default("detected") // detected | confirmed | dismissed
   possiblyCancelled Boolean   @default(false)
+  cancelledAt       DateTime? // the user marked it cancelled. Rescans leave it alone.
   manual            Boolean   @default(false)
   edited            Boolean   @default(false) // user changed amount/cycle, so rescans keep their values
   sources           String[]
@@ -132,6 +133,7 @@ model Scan {
   id         String    @id @default(cuid())
   userId     String
   kind       String // "gmail" | "fixtures" | "mpesa" | "bank"
+  fileName   String? // the statement PDF's name. The PDF itself is never kept.
   status     String    @default("running") // running | done | failed
   found      Int       @default(0)
   processed  Int       @default(0)

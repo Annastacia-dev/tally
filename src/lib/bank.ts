@@ -143,11 +143,14 @@ function txn(at: Date, description: string, payee: string, amount: number, curre
   return { at, description, payee, amount, currency, ref: "" };
 }
 
-/** Stable refs: date, amount and payee, plus a counter for identical rows on the same day. */
+/**
+ * Refs from the day and amount, plus a counter for same-amount rows on one day.
+ * The payee is left out: Claude can word it differently on a second read.
+ */
 function withRefs(txns: BankTxn[]): BankTxn[] {
   const seen = new Map<string, number>();
   return txns.map((t) => {
-    const base = `${t.at.toISOString().slice(0, 10)}:${t.amount.toFixed(2)}:${serviceKey(t.payee)}`;
+    const base = `${t.at.toISOString().slice(0, 10)}:${t.amount.toFixed(2)}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return { ...t, ref: `${base}:${n}` };

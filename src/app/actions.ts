@@ -65,21 +65,26 @@ export async function uploadStatement(_: ActionResult | null, form: FormData): P
   const kind = form.get("kind") === "bank" ? "bank" : "mpesa";
   try {
     let bytes: Uint8Array;
+    let fileName: string;
     const sample = form.get("sample");
     if (sample === "mpesa") {
       const { sampleStatementPdf } = await import("@/fixtures/mpesa-statement");
       bytes = new Uint8Array(await sampleStatementPdf());
+      fileName = "Sample M-Pesa statement";
     } else if (sample === "bank") {
       const { sampleBankStatementPdf } = await import("@/fixtures/bank-statement");
       bytes = new Uint8Array(await sampleBankStatementPdf());
+      fileName = "Sample bank statement";
     } else {
       const file = form.get("statement");
       if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a PDF first." };
       bytes = new Uint8Array(await file.arrayBuffer());
+      // Only the name is kept, for the upload history. The PDF itself is not stored.
+      fileName = file.name.slice(0, 200) || "Statement.pdf";
     }
     const password = String(form.get("password") ?? "").trim() || undefined;
     const res = await ingestStatement(user.id, bytes, kind, password);
-    await prisma.scan.create({ data: { userId: user.id, kind: res.kind, status: "done", finishedAt: new Date() } });
+    await prisma.scan.create({ data: { userId: user.id, kind: res.kind, fileName, status: "done", finishedAt: new Date() } });
     refresh();
     const what = res.kind === "mpesa" ? "M-Pesa statement" : "bank statement";
     return {
@@ -96,6 +101,17 @@ export async function setStatus(id: string, status: "confirmed" | "dismissed" | 
   const user = await me();
   await prisma.subscription.updateMany({ where: { id, userId: user.id }, data: { status } });
   refresh();
+}
+
+/**
+ * Mark a subscription cancelled, or undo it. A cancelled one leaves the
+ * totals and reminders, and its payment history stays.
+ */
+export async function setCancelled(id: string, cancelled: boolean) {
+  const user = await me();
+  await prisma.subscription.updateMany({ where: { id, userId: user.id }, data: { cancelledAt: cancelled ? new Date() : null } });
+  refresh();
+  revalidatePath(`/dashboard/subscriptions/${id}`);
 }
 
 const MAX_TAGS = 8;

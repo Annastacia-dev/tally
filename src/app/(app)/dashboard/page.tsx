@@ -93,7 +93,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
     );
   }
 
-  const cancelled = data.subs.filter((s) => s.possiblyCancelled);
+  const cancelled = data.subs.filter((s) => s.cancelledAt);
+  const maybeCancelled = data.subs.filter((s) => s.possiblyCancelled && !s.cancelledAt);
 
   return (
     <div className="space-y-5">
@@ -242,30 +243,53 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         </div>
       </section>
 
-      {cancelled.length > 0 && (
-        <section className="card p-5">
-          <h2 className="font-display text-lg font-bold">Possibly cancelled</h2>
-          <p className="text-sm text-ink-2">We expected a charge for these and did not see one. They are left out of your totals.</p>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {cancelled.map((s) => (
-              <li key={s.id}>
-                <Link
-                  href={`/dashboard/subscriptions/${s.id}`}
-                  className="flex items-center gap-2 rounded-2xl bg-surface-2 py-1.5 pl-1.5 pr-3 text-sm transition hover:bg-line"
-                >
-                  <ServiceLogo name={s.name} color={brandColor(s.key)} domain={s.domain} size={28} />
-                  <span className="font-semibold">{s.name}</span>
-                  <span className="text-ink-2">
-                    last paid {s.lastChargedAt?.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" })}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <SubChips
+        title="Possibly cancelled"
+        hint="We expected a charge for these and did not see one. They are left out of your totals."
+        subs={maybeCancelled}
+        note={(s) => `last paid ${short(s.lastChargedAt)}`}
+      />
+      <SubChips
+        title="Cancelled"
+        hint="You marked these cancelled. They are left out of your totals and reminders."
+        subs={cancelled}
+        note={(s) =>
+          s.lastChargedAt && s.lastChargedAt.getTime() > s.cancelledAt!.getTime() + 86_400_000
+            ? `⚠ charged again ${short(s.lastChargedAt)}`
+            : `cancelled ${short(s.cancelledAt)}`
+        }
+      />
 
       <RatesNote home={home} />
     </div>
+  );
+}
+
+const short = (d: Date | null) => d?.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" }) ?? "";
+
+type ChipSub = { id: string; key: string; name: string; domain: string | null; lastChargedAt: Date | null; cancelledAt: Date | null };
+
+/** A short list of subscriptions left out of the totals, each linking to its page. */
+function SubChips({ title, hint, subs, note }: { title: string; hint: string; subs: ChipSub[]; note: (s: ChipSub) => string }) {
+  if (subs.length === 0) return null;
+  return (
+    <section className="card p-5">
+      <h2 className="font-display text-lg font-bold">{title}</h2>
+      <p className="text-sm text-ink-2">{hint}</p>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {subs.map((s) => (
+          <li key={s.id}>
+            <Link
+              href={`/dashboard/subscriptions/${s.id}`}
+              className="flex items-center gap-2 rounded-2xl bg-surface-2 py-1.5 pl-1.5 pr-3 text-sm transition hover:bg-line"
+            >
+              <ServiceLogo name={s.name} color={brandColor(s.key)} domain={s.domain} size={28} />
+              <span className="font-semibold">{s.name}</span>
+              <span className="text-ink-2">{note(s)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

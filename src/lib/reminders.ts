@@ -63,7 +63,7 @@ export async function sendTestEmail(user: { email: string; name?: string | null 
 export async function runReminders(now = new Date(), userId?: string) {
   const users = await prisma.user.findMany({
     where: { remindersOn: true, isDemo: false, email: { not: null }, ...(userId ? { id: userId } : {}) },
-    include: { subscriptions: { where: { status: { not: "dismissed" }, possiblyCancelled: false, nextRenewalAt: { not: null } } } },
+    include: { subscriptions: { where: { status: { not: "dismissed" }, possiblyCancelled: false, cancelledAt: null, nextRenewalAt: { not: null } } } },
   });
 
   const sent: { user: string; service: string; renewsOn: string; dryRun: boolean; pushed: number }[] = [];
