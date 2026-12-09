@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { formatMoney } from "@/lib/money";
 import type { WrappedStats } from "@/lib/wrapped";
 import { Art, Confetti, Decor, type ArtName } from "./wrapped/Art";
+import { cardToBlob, downloadBlob, nextPaint } from "./wrapped/capture";
 import { WrappedSound, type Sfx } from "./wrapped/sound";
 
 // The Wrapped story: one big stat per slide. Slides move on by themselves
@@ -14,12 +15,15 @@ const SOURCE_NAME: Record<string, string> = { email: "Email", mpesa: "M-Pesa", b
 const DARK = "#17142b";
 const SLIDE_MS = 6500;
 
-type Slide = { bg: string; fg: string; art: ArtName; artSize?: number; confetti?: boolean; sfx: Sfx; body: React.ReactNode };
+type Slide = { id: string; bg: string; fg: string; art: ArtName; artSize?: number; confetti?: boolean; sfx: Sfx; body: React.ReactNode };
 
 export function sourceList(sources: string[]) {
   const names = sources.map((s) => SOURCE_NAME[s] ?? s);
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
+
+/** True while a card is being saved as an image: everything shows in its final state. */
+const Still = createContext(false);
 
 /** Delay for staggered entrances. */
 const d = (seconds: number) => ({ "--d": `${seconds}s` }) as React.CSSProperties;
@@ -60,7 +64,9 @@ function useCountUp(target: number, ms = 1200) {
 
 /** The slide's headline number: counts up, and shrinks when long so it never runs off the card. */
 function Big({ value, format, at = 0.3 }: { value: number; format: (n: number) => string; at?: number }) {
-  const shown = useCountUp(value);
+  const still = useContext(Still);
+  const counted = useCountUp(value);
+  const shown = still ? value : counted;
   const final = format(value);
   const size = final.length > 13 ? "text-3xl" : final.length > 10 ? "text-4xl" : "text-5xl";
   return (
@@ -94,6 +100,11 @@ export function WrappedStory({
   // suddenly makes noise is unwelcome. The button turns it on.
   const [soundOn, setSoundOn] = useState(false);
   const sound = useRef<WrappedSound | null>(null);
+  // Saving cards as images.
+  const card = useRef<HTMLDivElement>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const silent = useRef(false);
   const go = useCallback((step: number) => setAt((i) => Math.min(slides.length - 1, Math.max(0, i + step))), [slides.length]);
 
   useEffect(() => {
@@ -119,7 +130,7 @@ export function WrappedStory({
   // Each slide has its own sound, after a whoosh.
   useEffect(() => {
     const s = sound.current;
-    if (!soundOn || !s) return;
+    if (!soundOn || !s || silent.current) return;
     s.play("whoosh");
     const t = setTimeout(() => s.play(slides[at].sfx), 180);
     return () => clearTimeout(t);
@@ -150,7 +161,62 @@ export function WrappedStory({
   }, [soundOn, paused]);
   useEffect(() => () => sound.current?.close(), []);
 
+  const fileName = (i: number) => `tally-wrapped-${year}-${String(i + 1).padStart(2, "0")}-${slides[i].id}.png`;
+
+  /** Draw slide i as a PNG, in its final state with no controls. */
+  const snap = async (i: number) => {
+    setAt(i);
+    setCapturing(true);
+    await nextPaint();
+    return cardToBlob(card.current!);
+  };
+
+  /** Run a save with the story paused and quiet, then put it back as it was. */
+  const whileSaving = async (label: string, work: () => Promise<void>) => {
+    const before = { at, paused };
+    setSaving(label);
+    setPaused(true);
+    silent.current = true;
+    try {
+      await work();
+    } catch (err) {
+      console.error("[wrapped] could not save", err);
+      alert("Sorry, that card could not be saved. Try again.");
+    } finally {
+      setCapturing(false);
+      setAt(before.at);
+      setPaused(before.paused);
+      await nextPaint();
+      silent.current = false;
+      setSaving(null);
+    }
+  };
+
+  const saveCard = () => whileSaving("card", async () => downloadBlob(await snap(at), fileName(at)));
+
+  const saveAll = () =>
+    whileSaving("all", async () => {
+      const JSZip = (await import("jszip")).default;
+      const zip = new JSZip();
+      for (let i = 0; i < slides.length; i++) {
+        setSaving(`all:${i + 1}`);
+        zip.file(fileName(i), await snap(i));
+      }
+      downloadBlob(await zip.generateAsync({ type: "blob" }), `tally-wrapped-${year}.zip`);
+    });
+
   const share = async () => {
+    // Phones can share the summary card itself as an image.
+    if (navigator.canShare) {
+      let file: File | null = null;
+      await whileSaving("share", async () => {
+        file = new File([await snap(slides.length - 1)], fileName(slides.length - 1), { type: "image/png" });
+      });
+      if (file && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: `My ${year} Tally Wrapped` }).catch(() => undefined);
+        return;
+      }
+    }
     const text = [
       `My ${year} Tally Wrapped (${sourceList(sources)}):`,
       `${money(stats.total)} across ${stats.count} payments`,
@@ -170,83 +236,118 @@ export function WrappedStory({
   const last = at === slides.length - 1;
 
   return (
-    <div
-      className={`w-stage relative mx-auto flex aspect-[9/16] max-h-[80vh] w-full max-w-sm select-none flex-col overflow-hidden rounded-3xl border-2 border-edge shadow-[6px_6px_0_var(--edge)] transition-colors duration-700 ${paused ? "w-paused" : ""}`}
-      style={{ background: slide.bg, color: slide.fg }}
-      role="region"
-      aria-roledescription="carousel"
-      aria-label={`${year} Wrapped, slide ${at + 1} of ${slides.length}`}
-    >
-      <Decor key={`decor-${at}`} seed={at} color={slide.fg} />
-      {slide.confetti && <Confetti />}
+    <div className="w-full">
+      <div
+        ref={card}
+        className={`w-stage relative mx-auto flex aspect-[9/16] max-h-[80vh] w-full max-w-sm select-none flex-col overflow-hidden rounded-3xl border-2 border-edge shadow-[6px_6px_0_var(--edge)] transition-colors duration-700 ${paused ? "w-paused" : ""} ${capturing ? "w-capture" : ""}`}
+        style={{ background: slide.bg, color: slide.fg }}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label={`${year} Wrapped, slide ${at + 1} of ${slides.length}`}
+      >
+        <Decor key={`decor-${at}`} seed={at} color={slide.fg} />
+        {slide.confetti && <Confetti still={capturing} />}
 
-      {/* Progress: the current bar fills up, then the story moves on. */}
-      <div className="relative z-10 flex gap-1 px-3 pt-3" aria-hidden>
-        {slides.map((_, i) => (
-          <span key={i} className="h-1 flex-1 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${slide.fg} 30%, transparent)` }}>
-            {i < at && <span className="block h-full w-full" style={{ background: slide.fg }} />}
-            {i === at && (
-              <span
-                key={at}
-                className={`block h-full ${last ? "w-full" : "w-fill"}`}
-                style={{ background: slide.fg, ["--dur" as string]: `${SLIDE_MS}ms` } as React.CSSProperties}
-                onAnimationEnd={() => !last && !paused && go(1)}
-              />
-            )}
-          </span>
-        ))}
-      </div>
-      <div className="relative z-20 flex justify-between px-3 pt-2">
-        <button
-          type="button"
-          onClick={toggleSound}
-          aria-label={soundOn ? "Turn sound off" : "Turn sound on"}
-          aria-pressed={soundOn}
-          className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${soundOn ? "" : "w-sound-hint"}`}
-          style={{ background: `color-mix(in srgb, ${slide.fg} 18%, transparent)` }}
-        >
-          <span aria-hidden>{soundOn ? "🔊" : "🔇"}</span>
-          {!soundOn && at === 0 && <span>Sound on</span>}
-        </button>
-        {!last && (
+        {/* Progress: the current bar fills up, then the story moves on. */}
+        <div className={`relative z-10 flex gap-1 px-3 pt-3 ${capturing ? "invisible" : ""}`} aria-hidden>
+          {slides.map((_, i) => (
+            <span key={i} className="h-1 flex-1 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${slide.fg} 30%, transparent)` }}>
+              {i < at && <span className="block h-full w-full" style={{ background: slide.fg }} />}
+              {i === at && (
+                <span
+                  key={at}
+                  className={`block h-full ${last ? "w-full" : "w-fill"}`}
+                  style={{ background: slide.fg, ["--dur" as string]: `${SLIDE_MS}ms` } as React.CSSProperties}
+                  onAnimationEnd={() => !last && !paused && go(1)}
+                />
+              )}
+            </span>
+          ))}
+        </div>
+        <div className={`relative z-20 flex justify-between px-3 pt-2 ${capturing ? "invisible" : ""}`}>
           <button
             type="button"
-            onClick={() => setPaused((p) => !p)}
-            aria-label={paused ? "Play" : "Pause"}
-            className="grid h-8 w-8 place-items-center rounded-full text-sm font-bold"
+            onClick={toggleSound}
+            aria-label={soundOn ? "Turn sound off" : "Turn sound on"}
+            aria-pressed={soundOn}
+            className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${soundOn ? "" : "w-sound-hint"}`}
             style={{ background: `color-mix(in srgb, ${slide.fg} 18%, transparent)` }}
           >
-            {paused ? "▶" : "❚❚"}
+            <span aria-hidden>{soundOn ? "🔊" : "🔇"}</span>
+            {!soundOn && at === 0 && <span>Sound on</span>}
           </button>
-        )}
-      </div>
-
-      <div key={at} className="relative flex flex-1 flex-col justify-center gap-4 px-7 pb-16">
-        <Art name={slide.art} size={slide.artSize ?? 104} />
-        {slide.body}
-      </div>
-
-      {/* Tap the left third to go back, the rest to go on. Keyboard users have the arrow keys. */}
-      <button type="button" tabIndex={-1} aria-label="Previous" className="absolute inset-y-0 left-0 z-10 w-1/3 outline-none" onClick={() => go(-1)} disabled={at === 0} />
-      <button type="button" tabIndex={-1} aria-label="Next" className="absolute inset-y-0 right-0 z-10 w-2/3 outline-none" onClick={() => go(1)} disabled={last} />
-
-      <div className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between p-4 text-sm font-bold">
-        <span className="opacity-70">
-          {at + 1} / {slides.length}
-        </span>
-        {last ? (
           <span className="flex gap-2">
-            <button type="button" onClick={() => setAt(0)} className="rounded-full border-2 px-3 py-1 transition hover:scale-105" style={{ borderColor: slide.fg }}>
-              ↺ Replay
+            <button
+              type="button"
+              onClick={saveCard}
+              disabled={Boolean(saving)}
+              aria-label="Download this card"
+              title="Download this card"
+              className="grid h-8 w-8 place-items-center rounded-full text-sm font-bold disabled:opacity-50"
+              style={{ background: `color-mix(in srgb, ${slide.fg} 18%, transparent)` }}
+            >
+              {saving === "card" ? "…" : "⬇"}
             </button>
-            <button type="button" onClick={share} className="rounded-full px-3 py-1 transition hover:scale-105" style={{ background: slide.fg, color: slide.bg }}>
-              {copied ? "Copied ✓" : "Share ↗"}
+            {!last && (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? "Play" : "Pause"}
+              className="grid h-8 w-8 place-items-center rounded-full text-sm font-bold"
+              style={{ background: `color-mix(in srgb, ${slide.fg} 18%, transparent)` }}
+            >
+              {paused ? "▶" : "❚❚"}
             </button>
+            )}
           </span>
-        ) : (
-          <span className="pointer-events-none opacity-70">{paused ? "Paused" : "Tap to skip"}</span>
+        </div>
+
+        <Still.Provider value={capturing}>
+          <div key={at} className="relative flex flex-1 flex-col justify-center gap-4 px-7 pb-16">
+            <Art name={slide.art} size={slide.artSize ?? 104} />
+            {slide.body}
+          </div>
+        </Still.Provider>
+
+        {/* Tap the left third to go back, the rest to go on. Keyboard users have the arrow keys. */}
+        <button type="button" tabIndex={-1} aria-label="Previous" className="absolute inset-y-0 left-0 z-10 w-1/3 outline-none" onClick={() => go(-1)} disabled={at === 0} />
+        <button type="button" tabIndex={-1} aria-label="Next" className="absolute inset-y-0 right-0 z-10 w-2/3 outline-none" onClick={() => go(1)} disabled={last} />
+
+        {/* On a saved card, a small credit takes the place of the controls. */}
+        {capturing && (
+          <div className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between p-4 text-sm font-bold">
+            <span className="font-display">Tally Wrapped {year}</span>
+            <span className="opacity-70">
+              {at + 1} / {slides.length}
+            </span>
+          </div>
         )}
+        <div className={`absolute inset-x-0 bottom-0 z-20 flex items-center justify-between p-4 text-sm font-bold ${capturing ? "invisible" : ""}`}>
+          <span className="opacity-70">
+            {at + 1} / {slides.length}
+          </span>
+          {last ? (
+            <span className="flex gap-2">
+              <button type="button" onClick={() => setAt(0)} className="rounded-full border-2 px-3 py-1 transition hover:scale-105" style={{ borderColor: slide.fg }}>
+                ↺ Replay
+              </button>
+              <button type="button" onClick={saveAll} disabled={Boolean(saving)} className="rounded-full border-2 px-3 py-1 transition hover:scale-105 disabled:opacity-60" style={{ borderColor: slide.fg }}>
+                {saving?.startsWith("all") ? `Saving ${saving.split(":")[1] ?? ""}…` : "⬇ All"}
+              </button>
+              <button type="button" onClick={share} disabled={Boolean(saving)} className="rounded-full px-3 py-1 transition hover:scale-105 disabled:opacity-60" style={{ background: slide.fg, color: slide.bg }}>
+                {copied ? "Copied ✓" : "Share ↗"}
+              </button>
+            </span>
+          ) : (
+            <span className="pointer-events-none opacity-70">{paused ? "Paused" : "Tap to skip"}</span>
+          )}
+        </div>
       </div>
+      <p className="mt-3 min-h-5 text-center text-sm font-semibold text-ink-2" aria-live="polite">
+        {saving === "card" && "Saving this card..."}
+        {saving?.startsWith("all") && `Saving card ${saving.split(":")[1] ?? 1} of ${slides.length}...`}
+        {saving === "share" && "Getting your card ready..."}
+      </p>
     </div>
   );
 }
@@ -258,6 +359,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   const count = (n: number) => Math.round(n).toLocaleString();
 
   add({
+    id: "intro",
     sfx: "chime",
     bg: "#7c5cff",
     fg: "#ffffff",
@@ -280,6 +382,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   });
 
   add({
+    id: "total-spent",
     sfx: "coinRoll",
     bg: "#ffb547",
     art: "wallet",
@@ -301,6 +404,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.top.length > 0) {
     add({
+    id: "top-places",
     sfx: "chaChing",
       bg: "#19c39a",
       art: "trophy",
@@ -333,6 +437,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.regular) {
     add({
+    id: "your-regular",
     sfx: "coins",
       bg: "#ffa6d5",
       art: "heart",
@@ -356,6 +461,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.biggest) {
     add({
+    id: "biggest-payment",
     sfx: "chaChing",
       bg: "#d9f56b",
       art: "rocket",
@@ -375,6 +481,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.busiestMonth) {
     add({
+    id: "month-by-month",
     sfx: "bars",
       bg: "#ece7ff",
       art: "calendar",
@@ -428,6 +535,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
     const time = { morning: "in the morning", afternoon: "in the afternoon", evening: "in the evening", night: "at night" }[s.timeOfDay.label];
     const nightly = s.timeOfDay.label === "night" || s.timeOfDay.label === "evening";
     add({
+    id: "habits",
     sfx: "chime",
       bg: nightly ? "#2b2560" : "#ffb547",
       fg: nightly ? "#ffffff" : DARK,
@@ -454,6 +562,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
 
   if (s.subscriptions.count > 0) {
     add({
+    id: "subscriptions",
     sfx: "coins",
       bg: "#19c39a",
       art: "repeat",
@@ -490,6 +599,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
     const max = s.categories[0].total;
     const emoji: Record<string, string> = { Shopping: "🛍️", "Food & drink": "🍔", Transport: "🚌", Bills: "🧾", Health: "💊", Fun: "🎉" };
     add({
+    id: "what-you-bought",
     sfx: "register",
       bg: "#ffa6d5",
       art: "bag",
@@ -520,6 +630,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   if (s.bySource.length > 1) {
     const icon: Record<string, string> = { email: "📧", mpesa: "📱", bank: "🏦", manual: "✍️" };
     add({
+    id: "sources",
     sfx: "coins",
       bg: "#d9f56b",
       art: "lens",
@@ -547,6 +658,7 @@ function buildSlides(s: WrappedStats, year: number, sources: string[], money: (n
   }
 
   add({
+    id: "summary",
     sfx: "finale",
     bg: "#7c5cff",
     fg: "#ffffff",

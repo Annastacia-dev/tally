@@ -212,6 +212,8 @@ body {
 .w-stage { container-type: size; }
 .w-fill { animation: w-fill var(--dur, 6s) linear both; }
 .w-sound-hint { animation: w-hint 1.6s ease-out infinite; }
+/* A card being saved as an image shows everything in its final state. */
+.w-capture, .w-capture * { animation: none !important; transition: none !important; }
 .w-paused .w-fill, .w-paused .w-float, .w-paused .w-drift { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {

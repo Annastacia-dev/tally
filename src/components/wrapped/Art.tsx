@@ -199,8 +199,8 @@ export function Decor({ seed, color }: { seed: number; color: string }) {
 
 const CONFETTI = ["#ffb547", "#d9f56b", "#ffa6d5", "#19c39a", "#ffffff", "#ff5c8a"];
 
-/** Confetti falling over the last slide. */
-export function Confetti() {
+/** Confetti falling over the last slide. `still` scatters it in place for a saved image. */
+export function Confetti({ still = false }: { still?: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {Array.from({ length: 28 }, (_, i) => (
@@ -208,6 +208,7 @@ export function Confetti() {
           key={i}
           className="w-confetti absolute top-0 block"
           style={{
+            ...(still && { top: `${(i * 53) % 96}%`, transform: `rotate(${(i * 67) % 360}deg)` }),
             left: `${(i * 37) % 100}%`,
             width: i % 3 ? 8 : 6,
             height: i % 3 ? 14 : 6,
