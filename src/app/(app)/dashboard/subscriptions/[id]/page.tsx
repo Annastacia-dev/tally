@@ -6,7 +6,7 @@ import { ServiceLogo } from "@/components/ServiceLogo";
 import { TagEditor } from "@/components/TagEditor";
 import { setCancelled } from "@/app/actions";
 import { prisma } from "@/lib/db";
-import { fmtDate } from "@/lib/dates";
+import { fmtDate, isoDay } from "@/lib/dates";
 import { CYCLE_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { convert, formatMoney } from "@/lib/money";
 import { loadRates } from "@/lib/rates";
@@ -75,7 +75,10 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
           ))}
           {sub.status === "detected" && <span className="chip bg-sun/25 text-ink">needs review</span>}
           {sub.cancelledAt ? (
-            <span className="chip bg-surface-2 text-ink">cancelled</span>
+            <>
+              <span className="chip bg-surface-2 text-ink">cancelled</span>
+              {sub.trial && <span className="chip bg-sun/25 text-ink">free trial</span>}
+            </>
           ) : (
             sub.possiblyCancelled && <span className="chip bg-warn/15 text-ink">possibly cancelled</span>
           )}
@@ -95,11 +98,24 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
           </p>
         )}
         <form action={setCancelled.bind(null, sub.id, !sub.cancelledAt)} className="mt-4 flex flex-wrap items-center gap-3 border-t-2 border-line pt-4">
+          {!sub.cancelledAt && (
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <span className="whitespace-nowrap font-semibold">Cancelled on</span>
+                <input type="date" name="cancelledOn" max={isoDay(new Date())} className="input py-1" aria-describedby="cancel-hint" />
+                <span className="text-xs text-ink-2">(optional)</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="trial" defaultChecked={charges.length === 0} />
+                <span className="font-semibold">It was a free trial</span>
+              </label>
+            </>
+          )}
           <CancelButton cancelled={Boolean(sub.cancelledAt)} />
-          <span className="text-xs text-ink-2">
+          <span id="cancel-hint" className="w-full text-xs text-ink-2">
             {sub.cancelledAt
               ? "It is left out of your totals and reminders. Its payments stay here."
-              : "Stopped paying for this? It leaves your totals and reminders. Its payments stay here."}
+              : "Stopped paying for this? It leaves your totals and reminders. Its payments stay here. Leave the date empty to use today."}
           </span>
         </form>
       </section>
