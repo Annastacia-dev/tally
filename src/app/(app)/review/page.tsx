@@ -35,7 +35,7 @@ function Row({ s }: { s: Sub }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="truncate font-bold">{s.name}</h3>
             {s.cancelledAt ? (
-              <span className="chip">cancelled</span>
+              <span className="chip">{s.trial ? "trial, cancelled" : "cancelled"}</span>
             ) : (
               s.possiblyCancelled && <span className="chip border-warn text-warn">maybe cancelled</span>
             )}

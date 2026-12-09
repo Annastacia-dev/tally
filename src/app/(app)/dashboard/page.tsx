@@ -256,7 +256,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         note={(s) =>
           s.lastChargedAt && s.lastChargedAt.getTime() > s.cancelledAt!.getTime() + 86_400_000
             ? `⚠ charged again ${short(s.lastChargedAt)}`
-            : `cancelled ${short(s.cancelledAt)}`
+            : `${s.trial ? "free trial, " : ""}cancelled ${short(s.cancelledAt)}`
         }
       />
 
@@ -267,7 +267,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
 
 const short = (d: Date | null) => d?.toLocaleDateString("en-KE", { timeZone: TZ, day: "numeric", month: "short" }) ?? "";
 
-type ChipSub = { id: string; key: string; name: string; domain: string | null; lastChargedAt: Date | null; cancelledAt: Date | null };
+type ChipSub = { id: string; key: string; name: string; domain: string | null; lastChargedAt: Date | null; cancelledAt: Date | null; trial: boolean };
 
 /** A short list of subscriptions left out of the totals, each linking to its page. */
 function SubChips({ title, hint, subs, note }: { title: string; hint: string; subs: ChipSub[]; note: (s: ChipSub) => string }) {

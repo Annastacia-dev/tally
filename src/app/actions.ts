@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireUser, signIn, signOut } from "@/auth";
 import { addCycle, type Cycle } from "@/lib/cycles";
 import { withBase } from "@/lib/base-path";
+import { isoDay } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { PdfPasswordError } from "@/lib/mpesa";
 import { ingestStatement } from "@/lib/pipeline";
@@ -107,9 +108,23 @@ export async function setStatus(id: string, status: "confirmed" | "dismissed" | 
  * Mark a subscription cancelled, or undo it. A cancelled one leaves the
  * totals and reminders, and its payment history stays.
  */
-export async function setCancelled(id: string, cancelled: boolean) {
+export async function setCancelled(id: string, cancelled: boolean, form?: FormData) {
   const user = await me();
-  await prisma.subscription.updateMany({ where: { id, userId: user.id }, data: { cancelledAt: cancelled ? new Date() : null } });
+  // An optional day the user really cancelled, as YYYY-MM-DD. Empty, invalid,
+  // today or later means now. A past day is stored at noon UTC, which falls on
+  // that same day in Kenyan time.
+  const now = new Date();
+  const day = String(form?.get("cancelledOn") ?? "");
+  let cancelledAt = now;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day < isoDay(now)) {
+    const d = new Date(`${day}T12:00:00Z`);
+    if (!Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2000) cancelledAt = d;
+  }
+  const trial = cancelled && form?.get("trial") === "on";
+  await prisma.subscription.updateMany({
+    where: { id, userId: user.id },
+    data: cancelled ? { cancelledAt, trial } : { cancelledAt: null, trial: false },
+  });
   refresh();
   revalidatePath(`/dashboard/subscriptions/${id}`);
 }

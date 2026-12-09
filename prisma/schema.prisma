@@ -116,6 +116,7 @@ model Subscription {
   status            String    @default("detected") // detected | confirmed | dismissed
   possiblyCancelled Boolean   @default(false)
   cancelledAt       DateTime? // the user marked it cancelled. Rescans leave it alone.
+  trial             Boolean   @default(false) // the user said it was a free trial they cancelled
   manual            Boolean   @default(false)
   edited            Boolean   @default(false) // user changed amount/cycle, so rescans keep their values
   sources           String[]
