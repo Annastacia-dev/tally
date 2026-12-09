@@ -8,7 +8,7 @@ export async function dashboardData(userId: string, home = "KES", now = new Date
     where: { userId, status: { not: "dismissed" } },
     orderBy: [{ nextRenewalAt: "asc" }],
   });
-  const active = subs.filter((s) => !s.possiblyCancelled);
+  const active = subs.filter((s) => !s.possiblyCancelled && !s.cancelledAt);
 
   const yearly = active.reduce((sum, s) => sum + convert(s.amount, s.currency, home) * (CYCLE_PER_YEAR[s.cycle] ?? 12), 0);
   const monthly = yearly / 12;

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/auth";
+import { CancelButton } from "@/components/CancelButton";
 import { ServiceLogo } from "@/components/ServiceLogo";
 import { TagEditor } from "@/components/TagEditor";
+import { setCancelled } from "@/app/actions";
 import { prisma } from "@/lib/db";
 import { fmtDate } from "@/lib/dates";
 import { CYCLE_LABEL, SOURCE_LABEL } from "@/lib/labels";
@@ -43,6 +45,8 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
   const total = charges.reduce((sum, c) => sum + convert(c.amount, c.currency, totalCurrency), 0);
   const first = charges.at(-1)?.chargedAt;
   const long = { day: "numeric", month: "short", year: "numeric" } as const;
+  // A charge more than a day after cancelling means it may not have stopped.
+  const chargedAfter = Boolean(sub.cancelledAt && sub.lastChargedAt && sub.lastChargedAt.getTime() > sub.cancelledAt.getTime() + 86_400_000);
 
   return (
     <div className="space-y-5">
@@ -70,15 +74,34 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
             </span>
           ))}
           {sub.status === "detected" && <span className="chip bg-sun/25 text-ink">needs review</span>}
-          {sub.possiblyCancelled && <span className="chip bg-warn/15 text-ink">possibly cancelled</span>}
+          {sub.cancelledAt ? (
+            <span className="chip bg-surface-2 text-ink">cancelled</span>
+          ) : (
+            sub.possiblyCancelled && <span className="chip bg-warn/15 text-ink">possibly cancelled</span>
+          )}
           <span className="ml-auto text-sm text-ink-2">
-            {sub.possiblyCancelled
+            {sub.cancelledAt
+              ? `Cancelled ${fmtDate(sub.cancelledAt, long)}`
+              : sub.possiblyCancelled
               ? sub.lastChargedAt && `Last paid ${fmtDate(sub.lastChargedAt, long)}`
               : sub.nextRenewalAt
                 ? `Renews ${fmtDate(sub.nextRenewalAt, long)}`
                 : "No renewal date"}
           </span>
         </div>
+        {chargedAfter && (
+          <p className="mt-4 rounded-xl border-2 border-warn bg-warn/10 px-3 py-2 text-sm font-semibold" role="status">
+            ⚠ You were charged on {fmtDate(sub.lastChargedAt!, long)}, after you marked this cancelled. Check that it really stopped.
+          </p>
+        )}
+        <form action={setCancelled.bind(null, sub.id, !sub.cancelledAt)} className="mt-4 flex flex-wrap items-center gap-3 border-t-2 border-line pt-4">
+          <CancelButton cancelled={Boolean(sub.cancelledAt)} />
+          <span className="text-xs text-ink-2">
+            {sub.cancelledAt
+              ? "It is left out of your totals and reminders. Its payments stay here."
+              : "Stopped paying for this? It leaves your totals and reminders. Its payments stay here."}
+          </span>
+        </form>
       </section>
 
       <section className="card p-5">

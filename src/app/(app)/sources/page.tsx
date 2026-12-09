@@ -3,6 +3,7 @@ import { requireUser } from "@/auth";
 import { AccessCard } from "@/components/AccessCard";
 import { RemindersCard } from "@/components/RemindersCard";
 import { StatementUpload, ScanButton } from "@/components/SourceActions";
+import { UploadHistory } from "@/components/UploadHistory";
 import { fmtDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { costUsd, EMAIL_MODEL, hasClaude, MODEL } from "@/lib/extract";
@@ -35,11 +36,16 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
   const paymentParam = (await searchParams).payment;
   const paymentNote = typeof paymentParam === "string" ? PAYMENT_NOTE[paymentParam] : undefined;
   const access = await claudeFor(user);
-  const [scans, google] = await Promise.all([
-    prisma.scan.findMany({ where: { userId: user.id }, orderBy: { startedAt: "desc" }, take: 5 }),
+  const [lastEmail, uploads, google] = await Promise.all([
+    prisma.scan.findFirst({ where: { userId: user.id, kind: { in: ["gmail", "fixtures"] } }, orderBy: { startedAt: "desc" } }),
+    prisma.scan.findMany({
+      where: { userId: user.id, kind: { in: ["mpesa", "bank"] }, status: "done" },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, kind: true, fileName: true, startedAt: true, finishedAt: true },
+      take: 50,
+    }),
     prisma.account.findFirst({ where: { userId: user.id, provider: "google" } }),
   ]);
-  const lastEmail = scans.find((s) => s.kind === "gmail" || s.kind === "fixtures");
   const running = lastEmail?.status === "running" ? lastEmail : null;
   // If the request reading this scan died, start it again.
   if (running) await resumeStalledScans(user.id);
@@ -130,6 +136,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
             <p className="mt-1 text-xs text-ink-2">Read on our server. Nothing is sent to Claude.</p>
             <div className="mt-4">
               <StatementUpload demo={user.isDemo} kind="mpesa" drive={drive} />
+              <UploadHistory uploads={uploads.filter((u) => u.kind === "mpesa")} />
             </div>
           </div>
         </div>
@@ -151,6 +158,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
             </p>
             <div className="mt-4">
               <StatementUpload demo={user.isDemo} kind="bank" drive={drive} />
+              <UploadHistory uploads={uploads.filter((u) => u.kind === "bank")} />
             </div>
           </div>
         </div>
