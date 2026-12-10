@@ -7,7 +7,8 @@ import { convert, formatMoney } from "@/lib/money";
 import { loadRates } from "@/lib/rates";
 import { brandColor, purchaseCategory, serviceMeta } from "@/lib/services";
 import { isTransfer } from "@/lib/transfers";
-import { CountPurchase, PurchaseRow, RestorePurchase } from "./PurchaseRow";
+import { PurchaseList } from "./PurchaseList";
+import { CountPurchase, RestorePurchase } from "./PurchaseRow";
 
 const SOURCE_LABEL: Record<string, string> = { email: "Email", mpesa: "M-Pesa", bank: "Bank" };
 
@@ -77,16 +78,22 @@ export async function PurchasesView({ userId, userName, home, now }: { userId: s
   const categories = [...byCategory.entries()].sort((a, b) => b[1] - a[1]);
   const CATEGORY_COLOR = ["bg-accent", "bg-mint", "bg-pink", "bg-sun", "bg-lime", "bg-ink-2", "bg-line"];
 
-  // The list: most recent first, grouped by month, capped so the page stays light.
-  const recent = purchases.slice(0, 60);
-  const groups: { label: string; items: typeof recent; total: number }[] = [];
-  for (const p of recent) {
-    const label = p.at.toLocaleDateString("en-KE", { timeZone: TZ, month: "long", year: "numeric" });
-    let g = groups.at(-1);
-    if (!g || g.label !== label) groups.push((g = { label, items: [], total: 0 }));
-    g.items.push(p);
-    g.total += inHome(p);
-  }
+  const listed = purchases.map((p) => ({
+    id: p.id,
+    merchant: p.merchant,
+    item: p.item,
+    amount: p.amount,
+    currency: p.currency,
+    category: p.category,
+    day: p.at.toLocaleDateString("en-CA", { timeZone: TZ }),
+    dayLabel: fmtDate(p.at, { day: "numeric", month: "short" }),
+    monthLabel: fmtDate(p.at, { month: "long", year: "numeric" }),
+    amountLabel: formatMoney(p.amount, p.currency),
+    sourceLabel: SOURCE_LABEL[p.source] ?? p.source,
+    inHome: inHome(p),
+    color: brandColor(p.merchantKey),
+    domain: serviceMeta(p.merchantKey).domain ?? null,
+  }));
 
   return (
     <div className="space-y-5">
@@ -160,42 +167,7 @@ export async function PurchasesView({ userId, userName, home, now }: { userId: s
         </div>
       </section>
 
-      <section className="card">
-        {groups.map((g, i) => (
-          <div key={g.label} className={i ? "border-t-2 border-line" : ""}>
-            <div className="flex items-baseline justify-between px-5 pb-1 pt-4">
-              <h2 className="font-display font-bold">{g.label}</h2>
-              <span className="text-sm font-semibold tabular-nums text-ink-2">{formatMoney(g.total, home)}</span>
-            </div>
-            <ul>
-              {g.items.map((p) => (
-                <PurchaseRow
-                  key={p.id}
-                  logo={<ServiceLogo name={p.merchant} color={brandColor(p.merchantKey)} domain={serviceMeta(p.merchantKey).domain} size={36} />}
-                  p={{
-                    id: p.id,
-                    merchant: p.merchant,
-                    item: p.item,
-                    amount: p.amount,
-                    currency: p.currency,
-                    category: p.category,
-                    day: p.at.toLocaleDateString("en-CA", { timeZone: TZ }),
-                    dayLabel: fmtDate(p.at, { day: "numeric", month: "short" }),
-                    amountLabel: formatMoney(p.amount, p.currency),
-                    sourceLabel: SOURCE_LABEL[p.source] ?? p.source,
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
-        ))}
-        {purchases.length > recent.length && (
-          <p className="border-t-2 border-line px-5 py-3 text-center text-xs text-ink-2">
-            Showing the latest {recent.length} of {purchases.length} purchases from the past year.
-          </p>
-        )}
-        {groups.length === 0 && <p className="px-5 py-6 text-center text-sm text-ink-2">No purchases to count here.</p>}
-      </section>
+      <PurchaseList purchases={listed} home={home} />
 
       {transfers.length > 0 && (
         <details className="card group">
