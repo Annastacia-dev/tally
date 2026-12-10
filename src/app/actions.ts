@@ -102,6 +102,7 @@ export async function setStatus(id: string, status: "confirmed" | "dismissed" | 
   const user = await me();
   await prisma.subscription.updateMany({ where: { id, userId: user.id }, data: { status } });
   refresh();
+  revalidatePath(`/dashboard/subscriptions/${id}`);
 }
 
 /**
