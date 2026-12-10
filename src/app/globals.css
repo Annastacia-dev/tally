@@ -184,15 +184,15 @@ body {
 @keyframes w-rise { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes w-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes w-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes w-drift { 0%, 100% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(10px, -14px) rotate(25deg); } }
 @keyframes w-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.55); opacity: 0.6; } }
 @keyframes w-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes w-beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.12); } 30% { transform: scale(0.98); } 45% { transform: scale(1.08); } }
-@keyframes w-shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-1px, 1px); } 75% { transform: translate(1px, -1px); } }
-@keyframes w-flame { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.25); } }
 @keyframes w-spin { to { transform: rotate(360deg); } }
 @keyframes w-confetti { 0% { transform: translateY(-20px) rotate(0); opacity: 1; } 100% { transform: translateY(110cqh) rotate(540deg); opacity: 0.9; } }
 @keyframes w-hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); } 50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); } }
+@keyframes w-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes w-slap { 0% { opacity: 0; transform: translateY(40px) rotate(9deg) scale(0.85); } 65% { opacity: 1; transform: translateY(-5px) rotate(-2deg) scale(1.03); } 100% { transform: none; } }
+@keyframes w-turn { from { opacity: 0; transform: rotate(-160deg) scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes w-fill { from { width: 0; } to { width: 100%; } }
 
 .wrapped-in { animation: wrapped-in 0.45s ease-out both; }
@@ -201,23 +201,46 @@ body {
 .w-rise { animation: w-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: var(--d, 0s); }
 .w-grow { animation: w-grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: bottom; transform-box: fill-box; animation-delay: var(--d, 0s); }
 .w-grow-x { animation: w-grow-x 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: left; animation-delay: var(--d, 0s); }
-.w-drift { animation: w-drift 9s ease-in-out infinite; }
 .w-twinkle { animation: w-twinkle 1.8s ease-in-out infinite; transform-box: fill-box; }
 .w-bob { animation: w-bob 1.6s ease-in-out infinite; }
 .w-beat { animation: w-beat 1.4s ease-in-out infinite; }
-.w-shake { animation: w-shake 0.25s linear infinite; }
-.w-flame { animation: w-flame 0.3s ease-in-out infinite; }
 .w-spin { animation: w-spin 12s linear infinite; }
 .w-confetti { animation: w-confetti 3s linear infinite; }
+.w-draw { stroke-dasharray: 1; animation: w-draw 1.5s cubic-bezier(0.45, 0, 0.2, 1) both; }
+.w-slap { animation: w-slap 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: var(--d, 0s); }
+.w-turn { animation: w-turn 1s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both; }
 .w-stage { container-type: size; }
+/* Everything on a card is sized from the card's own width (360 units across),
+   so it looks the same on a phone, on a laptop and in a saved image. Tailwind's
+   spacing, text and radius utilities all read these variables. */
+.w-scale {
+  --spacing: calc(100cqw / 90);
+  --text-xs: 3.2cqw;
+  --text-sm: 3.8cqw;
+  --text-base: 4.4cqw;
+  --text-lg: 5cqw;
+  --text-xl: 5.7cqw;
+  --text-2xl: 6.8cqw;
+  --text-3xl: 8.4cqw;
+  --text-4xl: 10.4cqw;
+  --text-5xl: 13.2cqw;
+  --text-6xl: 17cqw;
+  --text-7xl: 21cqw;
+  --text-8xl: 28cqw;
+  --radius-xl: 3.4cqw;
+  --radius-2xl: 5cqw;
+  --radius-3xl: 7cqw;
+}
+/* Headline word that fades from cream to lime. */
+.w-glow { background: linear-gradient(170deg, #fbeedb 10%, #b4ec8c 75%); background-clip: text; -webkit-background-clip: text; color: transparent; }
 .w-fill { animation: w-fill var(--dur, 6s) linear both; }
 .w-sound-hint { animation: w-hint 1.6s ease-out infinite; }
 /* A card being saved as an image shows everything in its final state. */
 .w-capture, .w-capture * { animation: none !important; transition: none !important; }
-.w-paused .w-fill, .w-paused .w-float, .w-paused .w-drift { animation-play-state: paused; }
+.w-paused .w-fill, .w-paused .w-float, .w-paused .w-spin, .w-paused .w-bob { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .wrapped-in, .w-pop, .w-float, .w-rise, .w-grow, .w-grow-x, .w-drift, .w-twinkle, .w-bob, .w-beat, .w-shake, .w-flame, .w-spin, .w-sound-hint { animation: none; }
+  .wrapped-in, .w-pop, .w-float, .w-rise, .w-grow, .w-grow-x, .w-draw, .w-slap, .w-turn, .w-twinkle, .w-bob, .w-beat, .w-spin, .w-sound-hint { animation: none; }
   .w-confetti { display: none; }
   .w-fill { animation: none; width: 100%; }
 }
