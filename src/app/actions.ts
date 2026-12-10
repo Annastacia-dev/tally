@@ -289,6 +289,13 @@ export async function setPurchaseHidden(id: string, hidden: boolean) {
   refresh();
 }
 
+/** Count a payment Tally took for a transfer. Marked as edited, so it stays counted. */
+export async function countPurchase(id: string) {
+  const user = await me();
+  await prisma.purchase.updateMany({ where: { id, userId: user.id }, data: { edited: true } });
+  refresh();
+}
+
 export async function updateSettings(form: FormData) {
   const user = await me();
   await prisma.user.update({

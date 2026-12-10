@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { setPurchaseHidden, updatePurchase, type ActionResult } from "@/app/actions";
+import { countPurchase, setPurchaseHidden, updatePurchase, type ActionResult } from "@/app/actions";
 import { PURCHASE_CATEGORIES } from "@/lib/services";
 
 export type PurchaseRowData = {
@@ -118,6 +118,20 @@ function PurchaseDialog({ p, onClose }: { p: PurchaseRowData; onClose: () => voi
         <p className="mt-3 text-xs text-ink-2">Not a purchase? Remove it. Tally will not add it back on the next scan.</p>
       </div>
     </div>
+  );
+}
+
+/** For a payment left out as a transfer that was really a purchase. */
+export function CountPurchase({ id }: { id: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <button
+      className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold text-ink-2 hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+      disabled={pending}
+      onClick={() => start(() => countPurchase(id))}
+    >
+      {pending ? "Saving..." : "Count it"}
+    </button>
   );
 }
 

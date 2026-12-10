@@ -98,7 +98,7 @@ export default async function WrappedPage({ searchParams }: PageProps<"/wrapped"
         </div>
 
         <p className="text-sm text-ink-2">
-          Wrapped counts subscriptions and purchases Tally found. Money sent to people and cash withdrawals are left out. Amounts are in {user.homeCurrency}.
+          Wrapped counts subscriptions and purchases Tally found. Money sent to people, moved between your own accounts, withdrawn as cash or paid to a loan is left out. Amounts are in {user.homeCurrency}.
         </p>
       </section>
 
