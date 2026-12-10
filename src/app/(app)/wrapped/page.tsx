@@ -102,7 +102,7 @@ export default async function WrappedPage({ searchParams }: PageProps<"/wrapped"
         </p>
       </section>
 
-      <section className="w-full lg:w-[24rem]">
+      <section className="w-full lg:w-[26rem]">
         {w.stats ? (
           <WrappedStory key={`${w.year}:${w.sources.join(",")}`} stats={w.stats} year={w.year} sources={w.sources} home={user.homeCurrency} partial={w.partial} />
         ) : (
