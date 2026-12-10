@@ -18,7 +18,7 @@ export function SubscriptionForm({ initial, mode, onDone }: { initial: Values; m
     <form action={action} className="grid gap-3 sm:grid-cols-6">
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <label className="sm:col-span-2">
-        <span className="mb-1 block text-xs font-semibold text-ink-2">Service</span>
+        <span className="mb-1 block text-xs font-semibold text-ink-2">Name</span>
         <input className="input" name="name" defaultValue={initial.name} placeholder="e.g. Iron Paradise Gym" required />
       </label>
       <label>
@@ -61,12 +61,12 @@ export function SubscriptionForm({ initial, mode, onDone }: { initial: Values; m
   );
 }
 
-export function EditToggle({ initial, className }: { initial: Values; className?: string }) {
+export function EditToggle({ initial, className, label = "Edit" }: { initial: Values; className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   if (!open)
     return (
       <button className={className ?? "btn btn-ghost px-3 py-1.5 text-xs"} onClick={() => setOpen(true)}>
-        Edit
+        {label}
       </button>
     );
   return (

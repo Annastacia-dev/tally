@@ -180,6 +180,7 @@ export async function updateSubscription(_: ActionResult | null, form: FormData)
     data: { ...v, edited: true, status: "confirmed", possiblyCancelled: false },
   });
   refresh();
+  revalidatePath(`/dashboard/subscriptions/${id}`);
   return { ok: true, message: "Saved" };
 }
 

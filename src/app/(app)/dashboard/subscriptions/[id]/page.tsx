@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/auth";
 import { CancelButton } from "@/components/CancelButton";
 import { ServiceLogo } from "@/components/ServiceLogo";
+import { EditToggle } from "@/components/SubscriptionEditor";
 import { TagEditor } from "@/components/TagEditor";
 import { setCancelled } from "@/app/actions";
 import { prisma } from "@/lib/db";
@@ -58,7 +59,21 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
         <div className="flex flex-wrap items-center gap-4">
           <ServiceLogo name={sub.name} color={brandColor(sub.key)} domain={sub.domain} size={56} />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-2xl font-bold">{sub.name}</h1>
+            <div className="flex flex-wrap items-center gap-x-3">
+              <h1 className="font-display text-2xl font-bold">{sub.name}</h1>
+              <EditToggle
+                label="Rename or edit"
+                className="text-sm font-semibold text-accent hover:underline"
+                initial={{
+                  id: sub.id,
+                  name: sub.name,
+                  amount: sub.amount,
+                  currency: sub.currency,
+                  cycle: sub.cycle,
+                  nextRenewalAt: sub.nextRenewalAt ? isoDay(sub.nextRenewalAt) : "",
+                }}
+              />
+            </div>
             <p className="text-sm text-ink-2">{sub.plan ?? sub.category ?? "Subscription"}</p>
           </div>
           <p className="font-display text-2xl font-bold tabular-nums">
@@ -140,9 +155,6 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
       <section className="card overflow-hidden">
         <div className="flex items-baseline justify-between px-5 pt-5">
           <h2 className="font-display text-lg font-bold">Payments</h2>
-          <Link href="/review" className="text-sm font-semibold text-accent">
-            Edit price or cycle
-          </Link>
         </div>
         {charges.length === 0 ? (
           <p className="px-5 pb-5 pt-2 text-sm text-ink-2">No payments yet. This one was added by hand.</p>
