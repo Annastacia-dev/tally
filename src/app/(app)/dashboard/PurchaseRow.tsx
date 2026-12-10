@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { countPurchase, setPurchaseHidden, updatePurchase, type ActionResult } from "@/app/actions";
 import { PURCHASE_CATEGORIES } from "@/lib/services";
 
 export type PurchaseRowData = {
   id: string;
+  subscriptionId: string | null; // set when Tally first took it for a subscription
   merchant: string;
   item: string | null;
   amount: number;
@@ -17,25 +19,38 @@ export type PurchaseRowData = {
   sourceLabel: string;
 };
 
-/** One purchase in the list. Tap it to fix the details or remove it. */
+/**
+ * One purchase in the list. Tap it to fix the details or remove it. One that
+ * Tally first took for a subscription opens that page, where it can be undone.
+ */
 export function PurchaseRow({ p, logo }: { p: PurchaseRowData; logo: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const look = "flex w-full items-center gap-3 px-5 py-2.5 text-left transition hover:bg-surface-2";
+  const content = (
+    <>
+      {logo}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{p.merchant}</p>
+        <p className="truncate text-xs text-ink-2">
+          {p.dayLabel}
+          {p.item && ` · ${p.item}`} · {p.category} · {p.sourceLabel}
+        </p>
+      </div>
+      <p className="shrink-0 font-display font-bold tabular-nums">{p.amountLabel}</p>
+    </>
+  );
+  if (p.subscriptionId)
+    return (
+      <li>
+        <Link href={`/dashboard/subscriptions/${p.subscriptionId}`} className={look}>
+          {content}
+        </Link>
+      </li>
+    );
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 px-5 py-2.5 text-left transition hover:bg-surface-2"
-      >
-        {logo}
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{p.merchant}</p>
-          <p className="truncate text-xs text-ink-2">
-            {p.dayLabel}
-            {p.item && ` · ${p.item}`} · {p.category} · {p.sourceLabel}
-          </p>
-        </div>
-        <p className="shrink-0 font-display font-bold tabular-nums">{p.amountLabel}</p>
+      <button type="button" onClick={() => setOpen(true)} className={look}>
+        {content}
       </button>
       {open && <PurchaseDialog p={p} onClose={() => setOpen(false)} />}
     </li>

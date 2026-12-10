@@ -3,6 +3,7 @@ import { ServiceLogo } from "@/components/ServiceLogo";
 import { SpendChart } from "@/components/SpendChart";
 import { fmtDate, TZ } from "@/lib/dates";
 import { prisma } from "@/lib/db";
+import { dismissedPurchases } from "@/lib/dismissed";
 import { convert, formatMoney } from "@/lib/money";
 import { loadRates } from "@/lib/rates";
 import { brandColor, purchaseCategory, serviceMeta } from "@/lib/services";
@@ -21,17 +22,26 @@ export async function PurchasesView({ userId, userName, home, now }: { userId: s
   await loadRates();
   const since = new Date(now);
   since.setMonth(since.getMonth() - 11, 1);
-  const all = await prisma.purchase.findMany({
-    where: { userId, at: { gte: since } },
-    orderBy: { at: "desc" },
-  });
-  const purchases = all
-    .filter((p) => !p.hidden && !isTransfer(p, userName))
-    .map((p) => ({ ...p, category: p.category ?? purchaseCategory(p.merchant, p.item) }));
+  const [all, dismissed] = await Promise.all([
+    prisma.purchase.findMany({
+      where: { userId, at: { gte: since } },
+      orderBy: { at: "desc" },
+    }),
+    prisma.charge.findMany({
+      where: { userId, chargedAt: { gte: since }, subscription: { status: "dismissed" } },
+      include: { subscription: { select: { name: true } } },
+    }),
+  ]);
+  const purchases = [
+    ...all
+      .filter((p) => !p.hidden && !isTransfer(p, userName))
+      .map((p) => ({ ...p, category: p.category ?? purchaseCategory(p.merchant, p.item), subscriptionId: null })),
+    ...dismissedPurchases(dismissed, userName),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
   const removed = all.filter((p) => p.hidden);
   const transfers = all.filter((p) => !p.hidden && isTransfer(p, userName));
 
-  if (all.length === 0) {
+  if (all.length === 0 && purchases.length === 0) {
     return (
       <div className="card mx-auto mt-6 max-w-lg p-8 text-center">
         <div className="text-5xl" aria-hidden>🧾</div>
@@ -80,6 +90,7 @@ export async function PurchasesView({ userId, userName, home, now }: { userId: s
 
   const listed = purchases.map((p) => ({
     id: p.id,
+    subscriptionId: p.subscriptionId,
     merchant: p.merchant,
     item: p.item,
     amount: p.amount,

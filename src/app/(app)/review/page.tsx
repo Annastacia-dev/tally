@@ -163,7 +163,7 @@ export default async function Review() {
       )}
 
       <Folded title="Confirmed" items={confirmed} />
-      <Folded title="Dismissed" hint="Not counted anywhere. Restore one if we got it wrong." items={dismissed} />
+      <Folded title="Dismissed" hint="Not counted as subscriptions. Their payments count as purchases. Restore one if we got it wrong." items={dismissed} />
 
       <details className="card group">
         <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">

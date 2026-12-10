@@ -119,7 +119,7 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
         <div className="mt-4 space-y-2 border-t-2 border-line pt-3 text-sm">
           {dismissed ? (
             <form action={setStatus.bind(null, sub.id, "detected")} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-ink-2">Left out of your subscriptions, totals, reminders and Wrapped.</span>
+              <span className="text-ink-2">Left out of your subscriptions and reminders. Its payments count as purchases.</span>
               <LinkButton>Undo</LinkButton>
             </form>
           ) : sub.cancelledAt ? (
