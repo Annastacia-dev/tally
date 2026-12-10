@@ -6,7 +6,8 @@ import { prisma } from "@/lib/db";
 import { convert, formatMoney } from "@/lib/money";
 import { loadRates } from "@/lib/rates";
 import { brandColor, purchaseCategory, serviceMeta } from "@/lib/services";
-import { PurchaseRow, RestorePurchase } from "./PurchaseRow";
+import { isTransfer } from "@/lib/transfers";
+import { CountPurchase, PurchaseRow, RestorePurchase } from "./PurchaseRow";
 
 const SOURCE_LABEL: Record<string, string> = { email: "Email", mpesa: "M-Pesa", bank: "Bank" };
 
@@ -15,7 +16,7 @@ function monthKey(d: Date) {
 }
 
 /** Home, Purchases tab: one-off payments found in emails and statements. */
-export async function PurchasesView({ userId, home, now }: { userId: string; home: string; now: Date }) {
+export async function PurchasesView({ userId, userName, home, now }: { userId: string; userName?: string | null; home: string; now: Date }) {
   await loadRates();
   const since = new Date(now);
   since.setMonth(since.getMonth() - 11, 1);
@@ -24,11 +25,12 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
     orderBy: { at: "desc" },
   });
   const purchases = all
-    .filter((p) => !p.hidden)
+    .filter((p) => !p.hidden && !isTransfer(p, userName))
     .map((p) => ({ ...p, category: p.category ?? purchaseCategory(p.merchant, p.item) }));
   const removed = all.filter((p) => p.hidden);
+  const transfers = all.filter((p) => !p.hidden && isTransfer(p, userName));
 
-  if (purchases.length === 0 && removed.length === 0) {
+  if (all.length === 0) {
     return (
       <div className="card mx-auto mt-6 max-w-lg p-8 text-center">
         <div className="text-5xl" aria-hidden>🧾</div>
@@ -192,8 +194,33 @@ export async function PurchasesView({ userId, home, now }: { userId: string; hom
             Showing the latest {recent.length} of {purchases.length} purchases from the past year.
           </p>
         )}
-        {groups.length === 0 && <p className="px-5 py-6 text-center text-sm text-ink-2">Every purchase here has been removed.</p>}
+        {groups.length === 0 && <p className="px-5 py-6 text-center text-sm text-ink-2">No purchases to count here.</p>}
       </section>
+
+      {transfers.length > 0 && (
+        <details className="card group">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3 text-sm font-semibold">
+            <span>
+              Transfers, not counted ({transfers.length}) · {formatMoney(transfers.reduce((t, p) => t + inHome(p), 0), home)}
+            </span>
+            <span className="text-ink-2 transition group-open:rotate-180" aria-hidden>▾</span>
+          </summary>
+          <p className="border-t-2 border-line px-5 pt-3 text-xs text-ink-2">
+            Money sent to people, moved between accounts or paid to a loan. If one was really a purchase, count it.
+          </p>
+          <ul className="max-h-96 overflow-y-auto py-2">
+            {transfers.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-5 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-semibold">{p.merchant}</span>
+                  <span className="text-ink-2"> · {fmtDate(p.at, { day: "numeric", month: "short" })} · {formatMoney(p.amount, p.currency)}</span>
+                </span>
+                <CountPurchase id={p.id} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {removed.length > 0 && (
         <details className="card group">

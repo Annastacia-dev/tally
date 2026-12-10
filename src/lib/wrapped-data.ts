@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { TZ } from "./dates";
 import { convert } from "./money";
 import { loadRates } from "./rates";
+import { isTransfer } from "./transfers";
 import { cleanName, computeWrapped, partsIn, type WrapItem } from "./wrapped";
 
 export const WRAP_SOURCES = ["email", "mpesa", "bank", "manual"] as const;
@@ -9,12 +10,13 @@ export const WRAP_SOURCES = ["email", "mpesa", "bank", "manual"] as const;
 /** Every payment the user has, as Wrapped items in the home currency. */
 async function allItems(userId: string, home: string): Promise<WrapItem[]> {
   await loadRates();
-  const [charges, purchases] = await Promise.all([
+  const [charges, purchases, user] = await Promise.all([
     prisma.charge.findMany({
       where: { userId, OR: [{ subscriptionId: null }, { subscription: { status: { not: "dismissed" } } }] },
       include: { subscription: { select: { name: true, key: true, tags: true, category: true } } },
     }),
     prisma.purchase.findMany({ where: { userId, hidden: false } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
   ]);
   return [
     ...charges.map((c) => ({
@@ -27,7 +29,7 @@ async function allItems(userId: string, home: string): Promise<WrapItem[]> {
       category: c.subscription?.category ?? null,
       tags: c.subscription?.tags ?? [],
     })),
-    ...purchases.map((p) => ({
+    ...purchases.filter((p) => !isTransfer(p, user?.name)).map((p) => ({
       source: p.source,
       kind: "purchase" as const,
       key: `purchase:${cleanName(p.merchant).toLowerCase()}`,

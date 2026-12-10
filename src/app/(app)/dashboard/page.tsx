@@ -71,7 +71,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
     return (
       <div className="space-y-5">
         <Tabs tab={tab} />
-        <PurchasesView userId={user.id} home={home} now={now} />
+        <PurchasesView userId={user.id} userName={user.name} home={home} now={now} />
         <RatesNote home={home} />
       </div>
     );
