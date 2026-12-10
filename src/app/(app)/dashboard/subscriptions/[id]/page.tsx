@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/auth";
-import { CancelButton } from "@/components/CancelButton";
+import { CancelButton, LinkButton } from "@/components/CancelButton";
 import { ServiceLogo } from "@/components/ServiceLogo";
 import { EditToggle } from "@/components/SubscriptionEditor";
 import { TagEditor } from "@/components/TagEditor";
-import { setCancelled } from "@/app/actions";
+import { setCancelled, setStatus } from "@/app/actions";
 import { prisma } from "@/lib/db";
 import { fmtDate, isoDay } from "@/lib/dates";
 import { CYCLE_LABEL, SOURCE_LABEL } from "@/lib/labels";
@@ -46,6 +46,7 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
   const total = charges.reduce((sum, c) => sum + convert(c.amount, c.currency, totalCurrency), 0);
   const first = charges.at(-1)?.chargedAt;
   const long = { day: "numeric", month: "short", year: "numeric" } as const;
+  const dismissed = sub.status === "dismissed";
   // A charge more than a day after cancelling means it may not have stopped.
   const chargedAfter = Boolean(sub.cancelledAt && sub.lastChargedAt && sub.lastChargedAt.getTime() > sub.cancelledAt.getTime() + 86_400_000);
 
@@ -89,7 +90,8 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
             </span>
           ))}
           {sub.status === "detected" && <span className="chip bg-sun/25 text-ink">needs review</span>}
-          {sub.cancelledAt ? (
+          {dismissed && <span className="chip bg-surface-2 text-ink">not a subscription</span>}
+          {dismissed ? null : sub.cancelledAt ? (
             <>
               <span className="chip bg-surface-2 text-ink">cancelled</span>
               {sub.trial && <span className="chip bg-sun/25 text-ink">free trial</span>}
@@ -98,7 +100,9 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
             sub.possiblyCancelled && <span className="chip bg-warn/15 text-ink">possibly cancelled</span>
           )}
           <span className="ml-auto text-sm text-ink-2">
-            {sub.cancelledAt
+            {dismissed
+              ? ""
+              : sub.cancelledAt
               ? `Cancelled ${fmtDate(sub.cancelledAt, long)}`
               : sub.possiblyCancelled
               ? sub.lastChargedAt && `Last paid ${fmtDate(sub.lastChargedAt, long)}`
@@ -107,13 +111,18 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
                 : "No renewal date"}
           </span>
         </div>
-        {chargedAfter && (
+        {chargedAfter && !dismissed && (
           <p className="mt-4 rounded-xl border-2 border-warn bg-warn/10 px-3 py-2 text-sm font-semibold" role="status">
             ⚠ You were charged on {fmtDate(sub.lastChargedAt!, long)}, after you marked this cancelled. Check that it really stopped.
           </p>
         )}
-        <div className="mt-4 border-t-2 border-line pt-3 text-sm">
-          {sub.cancelledAt ? (
+        <div className="mt-4 space-y-2 border-t-2 border-line pt-3 text-sm">
+          {dismissed ? (
+            <form action={setStatus.bind(null, sub.id, "detected")} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-ink-2">Left out of your subscriptions and reminders. Its payments count as purchases.</span>
+              <LinkButton>Undo</LinkButton>
+            </form>
+          ) : sub.cancelledAt ? (
             <form action={setCancelled.bind(null, sub.id, false)} className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-ink-2">Left out of your totals and reminders. Its payments stay here.</span>
               <CancelButton cancelled />
@@ -137,6 +146,12 @@ export default async function SubscriptionPage({ params }: PageProps<"/dashboard
                 <CancelButton cancelled={false} />
               </form>
             </details>
+          )}
+          {!dismissed && (
+            <form action={setStatus.bind(null, sub.id, "dismissed")} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-ink-2">Did Tally get this wrong?</span>
+              <LinkButton>Not a subscription</LinkButton>
+            </form>
           )}
         </div>
       </section>

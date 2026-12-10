@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { TZ } from "./dates";
+import { dismissedPurchases } from "./dismissed";
 import { convert } from "./money";
 import { loadRates } from "./rates";
 import { isTransfer } from "./transfers";
@@ -12,14 +13,17 @@ async function allItems(userId: string, home: string): Promise<WrapItem[]> {
   await loadRates();
   const [charges, purchases, user] = await Promise.all([
     prisma.charge.findMany({
-      where: { userId, OR: [{ subscriptionId: null }, { subscription: { status: { not: "dismissed" } } }] },
-      include: { subscription: { select: { name: true, key: true, tags: true, category: true } } },
+      where: { userId },
+      include: { subscription: { select: { name: true, key: true, tags: true, category: true, status: true } } },
     }),
     prisma.purchase.findMany({ where: { userId, hidden: false } }),
     prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
   ]);
+  // Payments for something that is not a subscription are purchases.
+  const dismissed = charges.filter((c) => c.subscription?.status === "dismissed");
+  const bought = [...purchases.filter((p) => !isTransfer(p, user?.name)), ...dismissedPurchases(dismissed, user?.name)];
   return [
-    ...charges.map((c) => ({
+    ...charges.filter((c) => c.subscription?.status !== "dismissed").map((c) => ({
       source: c.source,
       kind: "subscription" as const,
       key: c.subscription?.key ?? c.serviceKey,
@@ -29,7 +33,7 @@ async function allItems(userId: string, home: string): Promise<WrapItem[]> {
       category: c.subscription?.category ?? null,
       tags: c.subscription?.tags ?? [],
     })),
-    ...purchases.filter((p) => !isTransfer(p, user?.name)).map((p) => ({
+    ...bought.map((p) => ({
       source: p.source,
       kind: "purchase" as const,
       key: `purchase:${cleanName(p.merchant).toLowerCase()}`,
