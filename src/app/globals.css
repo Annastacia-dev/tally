@@ -71,6 +71,8 @@
 body {
   background: var(--paper);
   color: var(--ink);
+  /* Nothing on a page should scroll sideways on a phone. */
+  overflow-x: clip;
 }
 
 /* Tailwind v4 resets buttons to the default cursor. Clickable things should

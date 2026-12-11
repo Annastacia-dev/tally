@@ -76,7 +76,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
         <section className="card p-5 sm:p-6">
           <div className="flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-lime/40 text-2xl" aria-hidden>✨</span>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink-2">Reading with Claude</h2>
               <AccessCard
                 payer={access.payer}
@@ -95,7 +95,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
       <section className="card p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-2xl" aria-hidden>📧</span>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold">{user.isDemo ? "Sample inbox" : "Gmail"}</h2>
             <p className="text-sm text-ink-2">
               {user.isDemo
@@ -126,7 +126,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
       <section className="card p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-mint/20 text-2xl" aria-hidden>📱</span>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold">M-Pesa statement</h2>
             <p className="text-sm text-ink-2">
               Many subscriptions are paid by paybill or till and have no email receipt. Open the M-PESA app, go to{" "}
@@ -145,7 +145,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
       <section className="card p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-pink/20 text-2xl" aria-hidden>🏦</span>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold">Bank or card statement</h2>
             <p className="text-sm text-ink-2">
               Catches subscriptions paid by card or debit order. Download a statement covering at least three months from your
@@ -167,7 +167,7 @@ export default async function Sources({ searchParams }: PageProps<"/sources">) {
       <section className="card p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sun/25 text-2xl" aria-hidden>⏰</span>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold">Reminders</h2>
             <p className="mb-4 text-sm text-ink-2">A heads-up before you are charged, so you can cancel what you no longer use.</p>
             <RemindersCard
