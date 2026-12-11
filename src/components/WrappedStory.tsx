@@ -24,6 +24,8 @@ const ICON = {
   play: "M7 4.5v15l12-7.5z",
   replay: "M4.5 12a7.5 7.5 0 1 0 2.5-5.6M7 2.5v4.200h4.200",
   share: "M12 15V4M7.5 8L12 3.5 16.5 8M6 12v8h12v-8",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  close: "M6 6l12 12M18 6L6 18",
 };
 
 function Icon({ name }: { name: keyof typeof ICON }) {
@@ -63,6 +65,9 @@ export function WrappedStory({
   const [capturing, setCapturing] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const silent = useRef(false);
+  // Full screen: the story fills the phone. Where the browser allows it, its
+  // own bars are hidden too.
+  const [full, setFull] = useState(false);
   const go = useCallback((step: number) => setAt((i) => Math.min(slides.length - 1, Math.max(0, i + step))), [slides.length]);
 
   useEffect(() => {
@@ -118,6 +123,31 @@ export function WrappedStory({
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [soundOn, paused]);
   useEffect(() => () => sound.current?.close(), []);
+
+  useEffect(() => {
+    if (!full) return;
+    const scroll = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    // Leaving the browser's full screen (back gesture, Esc) closes ours too.
+    const onChange = () => !document.fullscreenElement && setFull(false);
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.body.style.overflow = scroll;
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onChange);
+    };
+  }, [full]);
+
+  const openFull = () => {
+    setFull(true);
+    document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => undefined);
+  };
+  const closeFull = () => {
+    setFull(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+  };
 
   const fileName = (i: number) => `tally-wrapped-${year}-${String(i + 1).padStart(2, "0")}-${slides[i].id}.png`;
 
@@ -194,10 +224,15 @@ export function WrappedStory({
   const last = at === slides.length - 1;
 
   return (
-    <div className="w-full">
+    <div className={full ? "fixed inset-0 z-[60] flex items-center justify-center" : "w-full"} style={full ? { background: INK } : undefined}>
       <div
         ref={card}
-        className={`w-stage relative mx-auto aspect-[9/16] w-full max-w-[min(26rem,calc(84vh*9/16))] select-none overflow-hidden rounded-3xl shadow-[6px_6px_0_var(--accent)] ${paused ? "w-paused" : ""} ${capturing ? "w-capture" : ""}`}
+        className={`w-stage relative select-none overflow-hidden ${
+          // While a card is saved it goes back to 9:16, so images keep their size.
+          full && !capturing
+            ? "h-full w-full max-w-[calc(100dvh*9/16)]"
+            : `mx-auto aspect-[9/16] w-full ${full ? "max-w-[min(100vw,calc(100dvh*9/16))]" : "max-w-[min(26rem,calc(84vh*9/16))] rounded-3xl shadow-[6px_6px_0_var(--accent)]"}`
+        } ${paused ? "w-paused" : ""} ${capturing ? "w-capture" : ""}`}
         style={{ background: INK, color: "#fff" }}
         role="region"
         aria-roledescription="carousel"
@@ -230,13 +265,13 @@ export function WrappedStory({
               <Image src={withBase("/logo.svg")} alt="" unoptimized width={28} height={28} className="h-7 w-7" />
               Tally
             </span>
-            <span className={`flex gap-2 ${capturing ? "invisible" : ""}`}>
+            <span className={`flex gap-1.5 ${capturing ? "invisible" : ""}`}>
               <button
                 type="button"
                 onClick={toggleSound}
                 aria-label={soundOn ? "Turn sound off" : "Turn sound on"}
                 aria-pressed={soundOn}
-                className={`flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-2 text-xs font-bold text-white transition hover:bg-white/25 ${soundOn ? "" : "w-sound-hint"}`}
+                className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-2 text-xs font-bold text-white transition hover:bg-white/25 ${soundOn ? "" : "w-sound-hint"}`}
               >
                 <Icon name={soundOn ? "soundOn" : "soundOff"} />
                 {!soundOn && at === 0 && <span className="pr-1">Sound on</span>}
@@ -249,6 +284,15 @@ export function WrappedStory({
                   <Icon name={paused ? "play" : "pause"} />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={full ? closeFull : openFull}
+                aria-label={full ? "Close full screen" : "Full screen"}
+                title={full ? "Close full screen" : "Full screen"}
+                className={round}
+              >
+                <Icon name={full ? "close" : "expand"} />
+              </button>
             </span>
           </div>
 
@@ -304,7 +348,7 @@ export function WrappedStory({
         <button type="button" tabIndex={-1} aria-label="Previous" className="absolute inset-y-0 left-0 z-10 w-1/3 outline-none" onClick={() => go(-1)} disabled={at === 0} />
         <button type="button" tabIndex={-1} aria-label="Next" className="absolute inset-y-0 right-0 z-10 w-2/3 outline-none" onClick={() => go(1)} disabled={last} />
       </div>
-      <p className="mt-3 min-h-5 text-center text-sm font-semibold text-ink-2" aria-live="polite">
+      <p className={`${full ? "absolute inset-x-0 bottom-2 text-white/80" : "mt-3 text-ink-2"} min-h-5 text-center text-sm font-semibold`} aria-live="polite">
         {saving === "card" && "Saving this card..."}
         {saving?.startsWith("all") && `Saving card ${saving.split(":")[1] ?? 1} of ${slides.length}...`}
         {saving === "share" && "Getting your card ready..."}
