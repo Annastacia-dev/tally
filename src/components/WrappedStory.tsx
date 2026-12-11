@@ -297,7 +297,10 @@ export function WrappedStory({
           </div>
 
           <Still.Provider value={capturing}>
-            <div key={at} className="relative mt-4 flex min-h-0 flex-1 flex-col">
+            {/* On a screen taller than 9:16 the slide keeps its 9:16 height (160 units
+                tall, 40 of them bars and padding) and sits in the middle. The 124 here
+                includes the 4 of space above it. */}
+            <div key={at} className={`relative flex min-h-0 flex-1 flex-col ${full && !capturing ? "my-auto max-h-[calc(var(--spacing)*124)] pt-4" : "mt-4"}`}>
               {slide.body}
             </div>
           </Still.Provider>
